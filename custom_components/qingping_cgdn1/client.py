@@ -52,9 +52,13 @@ from .const import (
     TEMP_LOWPASS_TIME_CONSTANT,
     TEMP_OUTLIER_RADIUS,
     TEMP_OUTLIER_WINDOW,
+    TEMP_STEP_CONFIRM,
     TEMP_STEP_MAX,
     TEMP_STEP_MAX_GAP,
+    TEMP_STEP_MAX_MISSES,
+    TEMP_STEP_REVERT_TOL,
     TEMP_STEP_THRESHOLD,
+    TEMP_STEP_ZERO_TOL,
     WATCHDOG_INTERVAL,
 )
 from .device import HISTORY_INTERVAL, QingpingDeviceSettings
@@ -112,6 +116,7 @@ class QingpingClient:
         self.temp_step: float = 0.0
         self._prev_raw: float | None = None
         self._prev_raw_t = 0.0
+        self._pending: dict[str, float] | None = None  # unconfirmed step candidate
         self._window: deque[float] = deque(maxlen=TEMP_OUTLIER_WINDOW)
         self._lowpass: float | None = None
 
@@ -139,9 +144,18 @@ class QingpingClient:
     def display_name(self) -> str:
         """Device name as shown in Home Assistant (renamed by the user or not), for repair texts."""
         device = self._device()
-        if device is not None and (device.name_by_user or device.name):
-            return str(device.name_by_user or device.name)
+        if device is not None and device.name_by_user:
+            return str(device.name_by_user)
+        if self.entry.title and self.entry.title != self.name:
+            return str(self.entry.title)  # integration entry renamed
+        if device is not None and device.name:
+            return str(device.name)
         return self.name
+
+    @property
+    def device_id(self) -> str | None:
+        device = self._device()
+        return device.id if device is not None else None
 
     @property
     def update_interval(self) -> int:
@@ -273,7 +287,9 @@ class QingpingClient:
                 self._last_rx or now - self._started > OFFLINE_TIMEOUT
             ):
                 self._offline_issue = True
-                repairs.raise_offline(self.hass, self.mac, self.display_name, OFFLINE_TIMEOUT // 60)
+                repairs.raise_offline(
+                    self.hass, self.mac, self.display_name, OFFLINE_TIMEOUT // 60, self.device_id
+                )
             await self.async_publish_realtime()
             await self.settings.async_request_settings()
             return
@@ -392,7 +408,9 @@ class QingpingClient:
                 if isinstance(temp, dict) and str(temp.get("unit", "C")).upper() == "F":
                     celsius = (celsius - 32) * 5 / 9
                 self.data["temperature_raw"] = round(celsius, 2)
-                self.data["temperature"] = round(self._filter_temperature(celsius), 2)
+                self.data["temperature"] = round(
+                    self._filter_temperature(celsius, _entry_ts(entry)), 2
+                )
             except (TypeError, ValueError):
                 pass
             if isinstance(temp, dict) and "co2_calib_state" in temp:
@@ -407,7 +425,9 @@ class QingpingClient:
             self.sensor_flags = flags
             faulty = sorted(k for k, s in flags.items() if s not in (0, "0"))
             if faulty:
-                repairs.raise_sensor_fault(self.hass, self.mac, self.display_name, ", ".join(faulty))
+                repairs.raise_sensor_fault(
+                    self.hass, self.mac, self.display_name, ", ".join(faulty), self.device_id
+                )
             else:
                 repairs.clear(self.hass, "sensor_fault", self.mac)
 
@@ -460,25 +480,45 @@ class QingpingClient:
 
     # ---------------------------------------------------- temperature filter
     @callback
-    def _filter_temperature(self, value: float) -> float:
-        """Step correction, then outlier (median window) + low-pass."""
-        now = time.monotonic()
-        if self._prev_raw is not None and now - self._prev_raw_t <= TEMP_STEP_MAX_GAP:
+    def _filter_temperature(self, value: float, ts: int | float = 0) -> float:
+        """Step correction, then outlier (median window) + low-pass.
+
+        A jump of TEMP_STEP_THRESHOLD or more between two samples is only a
+        *candidate*. It is corrected (and a repair raised) once the new level
+        has held for TEMP_STEP_CONFIRM samples. If the reading returns to the
+        old level first, it was a transient: nothing is corrected, no repair.
+        While a candidate is pending the output is held at the old level.
+        A confirmed step that brings the correction back to ~0 means the
+        device recovered: the correction and the repair are cleared.
+
+        Sign: correction = old level - new level, so a drop gives a positive
+        correction (added to the reading) and a rise a negative one.
+        """
+        t = float(ts) if ts else time.monotonic()
+        if self._prev_raw is not None and t <= self._prev_raw_t:
+            # duplicate or out-of-order sample (e.g. history after realtime)
+            return self._lowpass if self._lowpass is not None else value + self.temp_step
+        gap_ok = self._prev_raw is not None and t - self._prev_raw_t <= TEMP_STEP_MAX_GAP
+
+        if self._pending is not None and not gap_ok:
+            _LOGGER.debug("%s step candidate dropped: gap too large to verify", self.mac)
+            self._pending = None
+
+        if self._pending is not None:
+            self._check_pending(value, t)
+        elif gap_ok and abs(value - self._prev_raw) >= TEMP_STEP_THRESHOLD:
             delta = value - self._prev_raw
-            if abs(delta) >= TEMP_STEP_THRESHOLD:
-                new_step = round(self.temp_step - delta, 2)
-                if abs(new_step) > TEMP_STEP_MAX:
-                    _LOGGER.warning("%s temperature correction %.2f out of range, reset to 0",
-                                    self.mac, new_step)
-                    new_step = 0.0
-                _LOGGER.info("%s temperature step %+.2f °C absorbed, correction %.2f -> %.2f",
-                             self.mac, delta, self.temp_step, new_step)
-                self.temp_step = new_step
-                repairs.raise_temp_step(
-                    self.hass, self.entry.entry_id, self.mac, self.display_name, delta, new_step
-                )
-        self._prev_raw, self._prev_raw_t = value, now
+            self._pending = {"base": self._prev_raw, "level": value, "delta": delta,
+                             "count": 1, "misses": 0, "ts": dt_util.now().timestamp()}
+            _LOGGER.debug("%s temperature step candidate %+.2f °C (%.2f -> %.2f)",
+                          self.mac, delta, self._prev_raw, value)
+            self._prev_raw, self._prev_raw_t = value, t
+        else:
+            self._prev_raw, self._prev_raw_t = value, t
+
         value += self.temp_step
+        if self._pending is not None:
+            value -= self._pending["delta"]  # hold the old level until decided
 
         self._window.append(value)
         if len(self._window) >= 3:
@@ -494,10 +534,63 @@ class QingpingClient:
         return self._lowpass
 
     @callback
+    def _check_pending(self, value: float, t: float) -> None:
+        p = self._pending
+        assert p is not None
+        delta = p["delta"]
+        if abs(value - p["base"]) <= TEMP_STEP_REVERT_TOL:
+            _LOGGER.debug("%s step candidate %+.2f °C reverted after %d sample(s): ignored",
+                          self.mac, delta, int(p["count"]))
+            self._pending = None
+            self._prev_raw, self._prev_raw_t = value, t
+            return
+        if abs(value - p["level"]) <= max(TEMP_STEP_REVERT_TOL, abs(delta) / 2):
+            p["count"] += 1
+            p["misses"] = 0
+            self._prev_raw, self._prev_raw_t = value, t
+            if p["count"] >= TEMP_STEP_CONFIRM:
+                self._confirm_step(p)
+            return
+        p["misses"] += 1  # off both levels: treat as a spike, keep comparing to the level
+        if p["misses"] >= TEMP_STEP_MAX_MISSES:
+            _LOGGER.debug("%s step candidate %+.2f °C dropped: level not stable",
+                          self.mac, delta)
+            self._pending = None
+            self._prev_raw, self._prev_raw_t = value, t
+
+    @callback
+    def _confirm_step(self, p: dict[str, float]) -> None:
+        self._pending = None
+        delta = p["delta"]
+        new_step = round(self.temp_step - delta, 2)
+        if abs(new_step) <= TEMP_STEP_ZERO_TOL:
+            _LOGGER.info("%s temperature back at its old level (%+.2f °C): correction %.2f -> 0",
+                         self.mac, delta, self.temp_step)
+            self.temp_step = 0.0
+            repairs.clear(self.hass, "temp_step", self.mac)
+            return
+        if abs(new_step) > TEMP_STEP_MAX:
+            _LOGGER.warning("%s temperature correction %.2f out of range, reset to 0",
+                            self.mac, new_step)
+            self.temp_step = 0.0
+            repairs.clear(self.hass, "temp_step", self.mac)
+            return
+        _LOGGER.info("%s temperature step %+.2f °C confirmed after %d samples, correction %.2f -> %.2f",
+                     self.mac, delta, TEMP_STEP_CONFIRM, self.temp_step, new_step)
+        self.temp_step = new_step
+        repairs.raise_temp_step(
+            self.hass, self.entry.entry_id, self.mac, self.display_name, self.device_id,
+            before=p["base"], after=p["level"], correction=new_step, when=p["ts"],
+        )
+
+    @callback
     def set_temp_step(self, value: float) -> None:
         self.temp_step = round(float(value), 2)
+        self._pending = None
         self._lowpass = None  # restart smoothing at the corrected level
         self._window.clear()
+        if not self.temp_step:
+            repairs.clear(self.hass, "temp_step", self.mac)
         self._notify()
 
     # ------------------------------------------------------------ diagnostics
@@ -512,6 +605,7 @@ class QingpingClient:
             if self._last_realtime else None,
             "update_interval": self.update_interval,
             "temp_step": self.temp_step,
+            "temp_step_pending": self._pending,
             "data": self.data,
             "sensor_flags": self.sensor_flags,
             "extra": self.extra,

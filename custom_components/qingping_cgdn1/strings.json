@@ -233,9 +233,9 @@
         "step": {
           "confirm": {
             "title": "{name}: temperature step corrected",
-            "description": "On {time} the temperature jumped {delta} °C between two readings (not physically possible). The integration absorbed the jump; current step correction is {correction} °C.\n\nSubmit to acknowledge. Tick the box to reset the correction to 0 (if the level after the jump is the correct one).",
+            "description": "[Click here for the device page of {name}]({device_url})\n\nOn {time} the temperature jumped from {before} °C to {after} °C ({delta} °C) between two readings and stayed at the new level. A jump like that is not physically possible, so the integration corrects it: **{correction} °C** is now added to every reading (a drop gives a positive correction, a rise a negative one).\n\nShort jumps that return to the old level are ignored, and this message disappears by itself if the device returns to its old level.\n\n**Submit** to keep the correction. Tick the box if the new level is the right one; the correction is then set to 0.",
             "data": {
-              "reset": "Reset correction to 0"
+              "reset": "The new level is correct: set the correction to 0"
             }
           }
         }
@@ -243,11 +243,11 @@
     },
     "offline": {
       "title": "{name} is offline",
-      "description": "No MQTT message from {name} ({mac}) for more than {minutes} minutes. Check power/USB and WiFi. This message disappears automatically when the device reports again."
+      "description": "[Click here for the device page of {name}]({device_url})\n\nNo MQTT message from {name} ({mac}) for more than {minutes} minutes. Check power/USB and WiFi. This message disappears automatically when the device reports again."
     },
     "sensor_fault": {
       "title": "{name}: sensor fault",
-      "description": "The device reports a non-zero status for: {sensors}. This message disappears automatically when all sensors report OK."
+      "description": "[Click here for the device page of {name}]({device_url})\n\nThe device reports a non-zero status for: {sensors}. This message disappears automatically when all sensors report OK."
     }
   }
 }
