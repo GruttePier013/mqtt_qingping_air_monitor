@@ -13,6 +13,12 @@ on:
       - "tools/qingping-provision/**"
       - "custom_components/qingping_cgdn1/ble_provision.py"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_tag:
+        description: "Release to attach the exe to (used by Make release)"
+        type: string
+        default: ""
 
 permissions:
   contents: write   # attach the exe to releases on tags
@@ -52,8 +58,13 @@ jobs:
         with:
           name: QingpingProvision-windows
           path: tools/qingping-provision/dist/QingpingProvision.exe
-      - name: Attach to release
+      - name: Attach to release (tag push)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: tools/qingping-provision/dist/QingpingProvision.exe
+      - name: Attach to release (Make release)
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ inputs.release_tag }}" dist\QingpingProvision.exe --clobber --repo "${{ github.repository }}"

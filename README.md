@@ -468,13 +468,13 @@ Changes to the setup tool also build the Windows app.
 ### Releasing
 
 1. Raise `version` in `custom_components/qingping_cgdn1/manifest.json`.
-2. Add a `## <version>` section at the top of `CHANGELOG.md`.
-3. Push to `main` and publish a GitHub release with tag `v<version>`.
+2. Rename `## Unreleased` in `CHANGELOG.md` to `## <version>` (or add that section).
+3. Push to `main`, then run **Actions → Make release → Run workflow**.
 
-The *Release ZIP* workflow checks that the tag matches the manifest version and attaches
-`qingping_cgdn1.zip` (what HACS installs) and its `.sha256` checksum. Run it by hand
-(*Actions → Release ZIP → Run workflow*) to add both to an older release. The *Windows GUI* workflow
-builds `QingpingProvision.exe`.
+The workflow runs the tests, creates tag `v<version>` and a release with the changelog section as text,
+and attaches `qingping_cgdn1.zip` (what HACS installs), its `.sha256` checksum and `QingpingProvision.exe`
+(the Windows setup app). A release published by hand in the GitHub web interface gets the ZIP and checksum
+from *Release assets*; run that workflow by hand to add them to an older release.
 
 Repository layout:
 
@@ -485,7 +485,7 @@ docs/                               protocol, privacy, Dutch guide
 examples/                           Mosquitto ACL, recorder/logbook, automation
 tools/qingping-provision/           Bluetooth setup: Windows 11 app and CLI (Windows/macOS/Linux, MIT)
 tools/qingping-ble-setup/           original Linux BLE tool (bitrate16, AGPL-3.0, unmodified)
-.github/workflows/                  validation, tests, release ZIP, Windows app build
+.github/workflows/                  validation, tests, one-click release, Windows app build
 ```
 
 ## Credits
