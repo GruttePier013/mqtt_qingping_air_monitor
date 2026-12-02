@@ -233,9 +233,9 @@
         "step": {
           "confirm": {
             "title": "{name}: temperatuursprong gecorrigeerd",
-            "description": "Op {time} sprong de temperatuur {delta} °C tussen twee metingen (fysiek niet mogelijk). De integratie heeft de sprong opgevangen; de sprongcorrectie is nu {correction} °C.\n\nVerstuur om te bevestigen. Vink het vakje aan om de correctie op 0 te zetten (als het niveau ná de sprong het juiste is).",
+            "description": "[Klik hier voor de apparaatpagina van {name}]({device_url})\n\nOp {time} sprong de temperatuur tussen twee metingen van {before} °C naar {after} °C ({delta} °C) en bleef op dat niveau. Zo'n sprong is fysiek niet mogelijk, dus de integratie corrigeert hem: bij elke meting wordt nu **{correction} °C** opgeteld (een daling geeft een positieve correctie, een stijging een negatieve).\n\nKorte sprongen die terugkeren naar het oude niveau worden genegeerd, en deze melding verdwijnt vanzelf als het apparaat terugkeert naar het oude niveau.\n\n**Verstuur** om de correctie te houden. Vink het vakje aan als het nieuwe niveau het juiste is; de correctie wordt dan 0.",
             "data": {
-              "reset": "Correctie op 0 zetten"
+              "reset": "Het nieuwe niveau klopt: correctie op 0 zetten"
             }
           }
         }
@@ -243,11 +243,11 @@
     },
     "offline": {
       "title": "{name} is offline",
-      "description": "Al meer dan {minutes} minuten geen MQTT-bericht van {name} ({mac}). Controleer stroom/USB en WiFi. Deze melding verdwijnt vanzelf zodra het apparaat weer rapporteert."
+      "description": "[Klik hier voor de apparaatpagina van {name}]({device_url})\n\nAl meer dan {minutes} minuten geen MQTT-bericht van {name} ({mac}). Controleer stroom/USB en WiFi. Deze melding verdwijnt vanzelf zodra het apparaat weer rapporteert."
     },
     "sensor_fault": {
       "title": "{name}: sensorfout",
-      "description": "Het apparaat meldt een status ongelijk aan 0 voor: {sensors}. Deze melding verdwijnt vanzelf zodra alle sensoren weer OK zijn."
+      "description": "[Klik hier voor de apparaatpagina van {name}]({device_url})\n\nHet apparaat meldt een status ongelijk aan 0 voor: {sensors}. Deze melding verdwijnt vanzelf zodra alle sensoren weer OK zijn."
     }
   }
 }

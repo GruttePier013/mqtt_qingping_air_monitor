@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.4.1
+### Temperature step filter
+- A jump of ≥ 1 °C is first a *candidate*: it is only corrected (and a repair raised) when the new level holds for 4 samples. A dip that returns to the old level within that time is ignored, so no repair and no correction that is wrong a minute later. The output is held at the old level while the candidate is being verified.
+- A confirmed jump back to the old level clears the correction and the repair automatically.
+- Step detection uses the device timestamp; duplicate and out-of-order samples are no longer compared (they could produce false steps in both directions).
+- Setting the *Temperature step correction* to 0 also removes the repair.
+### Repairs
+- Every repair message starts with a link to the device page.
+- The name prefers the name you gave the device, then a renamed integration entry, then the device name.
+- The temperature step repair shows the levels (`20.04 °C → 18.06 °C`), states that the correction is added to every reading (positive after a drop, negative after a rise), and labels the reset option "The new level is correct".
+
 ## 2.4.0
 ### Integration
 - **Status** is now a connectivity sensor with three states: `realtime` (type-12 realtime reports arrive), `online` (messages arrive, but no realtime reports — history/info only) and `offline` (nothing for 5 min). Realtime counts as lost after max(60 s, 4 × update interval) without a type-12 report.
