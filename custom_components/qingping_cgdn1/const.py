@@ -44,9 +44,13 @@ REPORT_TYPES = {
 }
 
 # Temperature filtering (applied to the main temperature entity)
-TEMP_STEP_THRESHOLD = 1.0       # °C between consecutive samples = artefact
-TEMP_STEP_MAX_GAP = 120         # s; larger gaps may hold a real change
+TEMP_STEP_THRESHOLD = 1.0       # °C between consecutive samples = step candidate
+TEMP_STEP_MAX_GAP = 120         # s (device clock); larger gaps may hold a real change
 TEMP_STEP_MAX = 5.0             # °C; larger accumulated correction -> reset
+TEMP_STEP_CONFIRM = 4           # samples the new level must hold before it is corrected
+TEMP_STEP_REVERT_TOL = 0.4      # °C; back within this of the old level = transient, ignored
+TEMP_STEP_MAX_MISSES = 2        # consecutive samples off both levels -> candidate dropped
+TEMP_STEP_ZERO_TOL = 0.3        # °C; a correction this close to 0 counts as "recovered"
 TEMP_OUTLIER_WINDOW = 6         # samples
 TEMP_OUTLIER_RADIUS = 0.5       # °C from window median = spike
 TEMP_LOWPASS_TIME_CONSTANT = 4  # samples
