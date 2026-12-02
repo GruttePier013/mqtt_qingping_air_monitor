@@ -294,8 +294,13 @@ The CGDN1 corrects its temperature for internal heating (screen, Wi-Fi, charging
 compensation switches, the reported temperature **jumps** by one or more degrees within seconds,
 which is physically impossible in a room. The filter has three layers:
 
-1. **Step correction**: a change of ≥ 1.0 °C between two samples less than 120 s apart is treated as an
-   artefact. The jump is absorbed into a *correction* (max ±5 °C) and a repair issue is raised.
+1. **Step correction**: a change of ≥ 1.0 °C between two samples less than 120 s apart (device clock)
+   is a *candidate*. While it is verified the output stays at the old level.
+   - Back at the old level (within 0.4 °C) before it is confirmed: a transient, ignored. No repair.
+   - The new level holds for 4 samples (about 1 min at 15 s): the jump is absorbed into a *correction*
+     (max ±5 °C) and a repair issue is raised. A drop gives a positive correction, a rise a negative one.
+   - Later the device jumps back to its old level: the correction returns to 0 and the repair disappears.
+   - Duplicate or out-of-order samples (e.g. history after realtime) are not compared.
 2. **Outlier removal**: a sample more than 0.5 °C away from the median of the last 6 samples is dropped.
 3. **Low-pass** with a time constant of about 4 samples.
 
@@ -309,7 +314,10 @@ correction* number) to reset the correction to 0.
 |---|---|---|
 | **Offline** | No message for > 5 min (also for a device that was never seen) | automatically on the next message |
 | **Sensor fault** | A sensor reports a non-zero status | automatically when all report OK |
-| **Temperature step corrected** | The filter absorbed a jump | acknowledge or reset the correction |
+| **Temperature step corrected** | A jump held for 4 samples and was corrected | automatically when the device returns to its old level; or acknowledge / reset the correction |
+
+Every issue starts with a link to the device page, and uses the device name as shown in Home Assistant
+(a name you gave the device or the integration entry, otherwise the name from setup).
 
 All issues of a device are removed when its config entry is deleted.
 

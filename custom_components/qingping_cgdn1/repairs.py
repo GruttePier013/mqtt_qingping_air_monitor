@@ -18,9 +18,26 @@ def issue_id(kind: str, mac: str) -> str:
     return f"{kind}_{mac}"
 
 
+def device_link(device_id: str | None) -> str:
+    """Relative link to the device page (Markdown in repair texts); integration page if unknown."""
+    return f"/config/devices/device/{device_id}" if device_id else "/config/integrations/integration/" + DOMAIN
+
+
 @callback
-def raise_temp_step(hass: HomeAssistant, entry_id: str, mac: str, name: str, delta: float, correction: float) -> None:
+def raise_temp_step(
+    hass: HomeAssistant,
+    entry_id: str,
+    mac: str,
+    name: str,
+    device_id: str | None,
+    *,
+    before: float,
+    after: float,
+    correction: float,
+    when: float | None = None,
+) -> None:
     """(Re)create the fixable 'temperature step' issue with the latest values."""
+    at = dt_util.as_local(dt_util.utc_from_timestamp(when)) if when else dt_util.now()
     ir.async_create_issue(
         hass,
         DOMAIN,
@@ -31,31 +48,36 @@ def raise_temp_step(hass: HomeAssistant, entry_id: str, mac: str, name: str, del
         translation_key="temp_step",
         translation_placeholders={
             "name": name,
-            "delta": f"{delta:+.2f}",
+            "device_url": device_link(device_id),
+            "before": f"{before:.2f}",
+            "after": f"{after:.2f}",
+            "delta": f"{after - before:+.2f}",
             "correction": f"{correction:+.2f}",
-            "time": dt_util.now().strftime("%d-%m %H:%M"),
+            "time": at.strftime("%d-%m %H:%M"),
         },
         data={"entry_id": entry_id, "mac": mac},
     )
 
 
 @callback
-def raise_offline(hass: HomeAssistant, mac: str, name: str, minutes: int) -> None:
+def raise_offline(hass: HomeAssistant, mac: str, name: str, minutes: int, device_id: str | None = None) -> None:
     ir.async_create_issue(
         hass, DOMAIN, issue_id("offline", mac),
         is_fixable=False, severity=ir.IssueSeverity.WARNING,
         translation_key="offline",
-        translation_placeholders={"name": name, "minutes": str(minutes), "mac": mac},
+        translation_placeholders={
+            "name": name, "minutes": str(minutes), "mac": mac, "device_url": device_link(device_id),
+        },
     )
 
 
 @callback
-def raise_sensor_fault(hass: HomeAssistant, mac: str, name: str, sensors: str) -> None:
+def raise_sensor_fault(hass: HomeAssistant, mac: str, name: str, sensors: str, device_id: str | None = None) -> None:
     ir.async_create_issue(
         hass, DOMAIN, issue_id("sensor_fault", mac),
         is_fixable=False, severity=ir.IssueSeverity.WARNING,
         translation_key="sensor_fault",
-        translation_placeholders={"name": name, "sensors": sensors},
+        translation_placeholders={"name": name, "sensors": sensors, "device_url": device_link(device_id)},
     )
 
 

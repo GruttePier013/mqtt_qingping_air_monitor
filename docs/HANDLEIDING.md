@@ -285,13 +285,21 @@ verwacht interval), batterij en laadstatus, firmware, wifi-signaal, sensorstatus
 De CGDN1 corrigeert zijn temperatuur voor de eigen warmte van scherm, wifi en laden. Als die
 correctie omschakelt, **springt** de temperatuur binnen seconden een graad of meer. Het filter:
 
-1. vangt sprongen van **≥ 1,0 °C binnen 120 s** op in een *correctie* (maximaal ±5 °C) en maakt een
-   melding onder *Reparaties*;
+1. ziet een sprong van **≥ 1,0 °C binnen 120 s** eerst als *kandidaat* en houdt de oude waarde vast:
+   - terug op het oude niveau (binnen 0,4 °C) voordat hij bevestigd is: kortstondig, genegeerd, geen melding;
+   - blijft het nieuwe niveau 4 metingen staan (ongeveer 1 minuut): de sprong gaat in een *correctie*
+     (maximaal ±5 °C) en er komt een melding onder *Reparaties*. Bij een daling is de correctie positief
+     (er wordt bij opgeteld), bij een stijging negatief;
+   - springt het apparaat later terug naar het oude niveau: de correctie gaat naar 0 en de melding verdwijnt;
 2. negeert uitschieters van meer dan 0,5 °C ten opzichte van de mediaan van de laatste 6 metingen;
 3. dempt licht (ongeveer 4 metingen).
 
 Was de waarde **na** de sprong eigenlijk de juiste? Open dan de melding onder Reparaties en vink
-*Correctie op 0 zetten* aan, of zet de entiteit *Temperatuur-sprongcorrectie* op 0.
+*Het nieuwe niveau klopt: correctie op 0 zetten* aan, of zet de entiteit *Temperatuur-sprongcorrectie*
+op 0. De melding verdwijnt dan ook.
+
+Elke melding begint met een link naar de apparaatpagina en gebruikt de naam zoals die in Home
+Assistant staat (een naam die je het apparaat of de integratie gaf, anders de naam van de installatie).
 
 ## 10. Database en logboek klein houden
 

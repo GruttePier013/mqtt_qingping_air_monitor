@@ -97,18 +97,87 @@ async def test_type13_wifi(hass, mqtt_mock, setup):
     assert "02:00:00:00:00:01" not in json.dumps(dict(s.attributes))
 
 
-async def test_temperature_step_and_spike(hass, mqtt_mock, setup):
-    now = int(dt_util.utcnow().timestamp())
-    seq = [20.0, 20.02, 20.04, 18.06, 18.08, 18.10, 21.0, 18.14]
+async def _feed(hass, seq, start=None, step=15):
+    now = start or int(dt_util.utcnow().timestamp())
     for i, v in enumerate(seq):
-        async_fire_mqtt_message(hass, UP, rt(now + i, temp=v))
+        async_fire_mqtt_message(hass, UP, rt(now + i * step, temp=v))
         await hass.async_block_till_done()
-    t = float(hass.states.get("sensor.beef_temperature").state)
-    assert 19.9 < t < 20.3, t
-    corr = float(hass.states.get("number.beef_temperature_step_correction").state)
-    assert corr > 1.5
-    issues = ir.async_get(hass)
-    assert issues.async_get_issue(DOMAIN, f"temp_step_{MAC}") is not None
+    return now + len(seq) * step
+
+
+def _temp(hass):
+    return float(hass.states.get("sensor.beef_temperature").state)
+
+
+def _corr(hass):
+    return float(hass.states.get("number.beef_temperature_step_correction").state)
+
+
+async def test_temperature_drop_confirmed_positive_correction(hass, mqtt_mock, setup):
+    # drop of ~2 °C that stays, with one spike while it is being verified
+    await _feed(hass, [20.0, 20.02, 20.04, 18.06, 18.08, 21.0, 18.10, 18.12])
+    assert 19.9 < _temp(hass) < 20.3, _temp(hass)
+    assert _corr(hass) == pytest.approx(1.98, abs=0.01)  # drop -> positive correction
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, f"temp_step_{MAC}")
+    assert issue is not None
+    ph = issue.translation_placeholders
+    assert ph["name"] == "beeF"
+    assert ph["before"] == "20.04" and ph["after"] == "18.06"
+    assert ph["delta"] == "-1.98" and ph["correction"] == "+1.98"
+    assert ph["device_url"].startswith("/config/devices/device/")
+
+
+async def test_temperature_rise_confirmed_negative_correction(hass, mqtt_mock, setup):
+    await _feed(hass, [20.0, 20.0, 21.5, 21.5, 21.52, 21.5])
+    assert _corr(hass) == pytest.approx(-1.5)
+    assert 19.8 < _temp(hass) < 20.2
+
+
+async def test_short_dip_that_returns_is_ignored(hass, mqtt_mock, setup):
+    # dip for 2-3 updates, then back: no correction, no repair
+    await _feed(hass, [20.0, 20.0, 18.5, 18.5, 18.52, 20.02, 20.0, 20.0, 20.01])
+    assert _corr(hass) == 0
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"temp_step_{MAC}") is None
+    assert 19.8 < _temp(hass) < 20.2
+
+
+async def test_device_recovers_correction_and_repair_cleared(hass, mqtt_mock, setup):
+    ts = await _feed(hass, [20.0, 20.0, 18.0, 18.0, 18.0, 18.0, 18.0])
+    assert _corr(hass) == pytest.approx(2.0)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"temp_step_{MAC}") is not None
+    await _feed(hass, [20.05, 20.05, 20.05, 20.05, 20.05], start=ts)
+    assert _corr(hass) == 0
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"temp_step_{MAC}") is None
+    assert 19.8 < _temp(hass) < 20.3
+
+
+async def test_setting_correction_to_zero_clears_repair(hass, mqtt_mock, setup):
+    await _feed(hass, [20.0, 20.0, 18.0, 18.0, 18.0, 18.0])
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"temp_step_{MAC}") is not None
+    await hass.services.async_call("number", "set_value", {
+        "entity_id": "number.beef_temperature_step_correction", "value": 0}, blocking=True)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"temp_step_{MAC}") is None
+
+
+async def test_out_of_order_sample_does_not_trigger_step(hass, mqtt_mock, setup):
+    now = int(dt_util.utcnow().timestamp())
+    await _feed(hass, [20.0, 20.0, 20.0], start=now)
+    # an older sample (device clock) with a different value is not compared
+    async_fire_mqtt_message(hass, UP, rt(now + 5, temp=17.0))
+    await hass.async_block_till_done()
+    await _feed(hass, [20.0, 20.0, 20.0, 20.0], start=now + 45)
+    assert _corr(hass) == 0
+
+
+async def test_repair_uses_name_given_by_user(hass, mqtt_mock, setup):
+    from homeassistant.helpers import device_registry as dr
+    registry = dr.async_get(hass)
+    device = next(d for d in registry.devices.values() if (DOMAIN, MAC) in d.identifiers)
+    registry.async_update_device(device.id, name_by_user="Woonkamer")
+    await _feed(hass, [20.0, 20.0, 18.0, 18.0, 18.0, 18.0])
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, f"temp_step_{MAC}")
+    assert issue.translation_placeholders["name"] == "Woonkamer"
+    assert issue.translation_placeholders["device_url"] == f"/config/devices/device/{device.id}"
 
 
 async def test_fahrenheit_converted(hass, mqtt_mock, setup):
