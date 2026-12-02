@@ -1,6 +1,8 @@
 # Changelog
 
 ## 2.4.1
+### Docs
+- README and Dutch guide rewritten: Bluetooth setup (from Home Assistant, the Windows app or the CLI) is the recommended route, the Qingping developer portal the alternative; the "ask Qingping support" route is removed. Features above the table of contents, badges, *Open in HACS*, manual install from the release ZIP, a *Releasing* section and a disclaimer.
 ### Temperature step filter
 - A jump of ≥ 1 °C is first a *candidate*: it is only corrected (and a repair raised) when the new level holds for 4 samples. A dip that returns to the old level within that time is ignored, so no repair and no correction that is wrong a minute later. The output is held at the old level while the candidate is being verified.
 - A confirmed jump back to the old level clears the correction and the repair automatically.

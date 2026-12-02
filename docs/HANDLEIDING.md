@@ -8,11 +8,11 @@ met Home Assistant. Reken op 20 tot 30 minuten per apparaat, de eerste keer iets
 1. [Wat je nodig hebt](#1-wat-je-nodig-hebt)
 2. [Hoe het werkt](#2-hoe-het-werkt)
 3. [De MQTT-broker voorbereiden](#3-de-mqtt-broker-voorbereiden)
-4. [Het apparaat naar je broker laten wijzen](#4-het-apparaat-naar-je-broker-laten-wijzen)
-   - [4A. Via de Qingping developer portal](#4a-via-de-qingping-developer-portal)
-   - [4B. Via Bluetooth (aanbevolen)](#4b-via-bluetooth-geen-account-geen-cloud-aanbevolen)
-5. [Controleren of er berichten binnenkomen](#5-controleren-of-er-berichten-binnenkomen)
-6. [De integratie installeren](#6-de-integratie-installeren)
+4. [De integratie installeren](#4-de-integratie-installeren)
+5. [Het apparaat naar je broker laten wijzen](#5-het-apparaat-naar-je-broker-laten-wijzen)
+   - [5A. Aanbevolen: via Bluetooth](#5a-aanbevolen-via-bluetooth-geen-account-geen-cloud)
+   - [5B. Alternatief: via de developer portal](#5b-alternatief-via-de-qingping-developer-portal)
+6. [Controleren of er berichten binnenkomen](#6-controleren-of-er-berichten-binnenkomen)
 7. [Het apparaat toevoegen](#7-het-apparaat-toevoegen)
 8. [Instellen en gebruiken](#8-instellen-en-gebruiken)
 9. [Temperatuurfilter](#9-temperatuurfilter)
@@ -29,15 +29,15 @@ met Home Assistant. Reken op 20 tot 30 minuten per apparaat, de eerste keer iets
 - Een MQTT-broker. De officiële **Mosquitto broker**-add-on is prima.
 - Een **Qingping Air Monitor Lite (CGDN1)** met de originele firmware 4.x. Getest met 4.8.5; je
   versie staat in de Qingping-app of later in Home Assistant.
-- Eenmalig, voor de koppeling, een van deze twee:
-  - **Route A:** een Qingping-account (app Qingping+ of Qingping IoT) en een pc met browser, **of**
-  - **Route B:** Bluetooth in Home Assistant (adapter of ESPHome-proxy) óf een pc met Bluetooth
-    (Windows, macOS of Linux).
+- Eenmalig, voor de koppeling, **een** van deze:
+  - **Bluetooth in Home Assistant** (adapter of ESPHome-proxy met actieve verbindingen bij de monitor),
+    aanbevolen en het makkelijkst;
+  - een **pc met Bluetooth**: de Windows 11-app, of de commandoregel op Windows, macOS of Linux;
+  - een **Qingping-account** voor de developer portal (alternatief, via de cloud van Qingping).
 
-> **Welke route kies ik?**
-> Bij **route A** bewaart Qingping je broker-adres en het MQTT-wachtwoord van het apparaat op hun
-> servers. **Route B** heeft geen account en geen cloud nodig, en is met Bluetooth in Home Assistant
-> ook de makkelijkste route.
+> **Wat kies ik?** Via **Bluetooth** heb je geen account en geen cloud nodig, en blijven je wachtwoorden
+> in huis. Via de **developer portal** bewaart Qingping je broker-adres en het MQTT-wachtwoord van de
+> monitor op hun servers.
 
 ## 2. Hoe het werkt
 
@@ -102,46 +102,33 @@ mag schrijven, kan het apparaat dus overnemen.
 
 > Zet de broker **nooit** open naar het internet. Het apparaat praat MQTT zonder versleuteling.
 
-## 4. Het apparaat naar je broker laten wijzen
+## 4. De integratie installeren
 
-### 4A. Via de Qingping developer portal
+**Via HACS:** open [deze repository in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=GruttePier013&repository=mqtt_qingping_air_monitor&category=integration),
+of ga naar HACS → ⋮ → *Aangepaste repositories* → `https://github.com/GruttePier013/mqtt_qingping_air_monitor`,
+categorie *Integratie*. Zoek **QingPing CGDN1** → *Downloaden* → herstart Home Assistant.
 
-1. Installeer **Qingping+** of **Qingping IoT** en voeg de monitor toe. Krijg je hem niet gevonden,
-   reset dan eerst het netwerk: houd de **balk bovenop ongeveer 8 seconden** ingedrukt tot er een
-   groot wifi-icoon verschijnt.
-2. Log met hetzelfde account in op <https://developer.qingping.co>. Gebruik een pc; de site werkt
-   slecht op een telefoon.
-3. Ga naar **Private Access Config → Configurations → Add Configuration**:
-   | Veld | Waarde |
-   |---|---|
-   | Device model | Qingping Air Monitor Lite |
-   | Private type | **Self-built MQTT** |
-   | Host | het **LAN-IP** van je broker (bijv. `192.168.x.x`) |
-   | Port | `1883` |
-   | User name / Password | de gebruiker uit stap 3.1 |
-   | Up topic | `qingping/{mac}/up` |
-   | Down topic | `qingping/{mac}/down` |
-4. Ga naar **Push Configuration** (of *Device*), kies je monitor en koppel de configuratie eraan.
-5. Reset het netwerk van de monitor (balk 8 s) en stel wifi opnieuw in via de app. Bij het opnieuw
-   verbinden haalt de monitor de MQTT-configuratie op. **Wacht ongeveer een minuut**; het eerste
-   bericht komt niet meteen.
-6. Ga door naar [stap 5](#5-controleren-of-er-berichten-binnenkomen).
+**Handmatig:** download `qingping_cgdn1.zip` van de
+[nieuwste release](https://github.com/GruttePier013/mqtt_qingping_air_monitor/releases/latest), pak hem
+uit in `config/custom_components/qingping_cgdn1/` en herstart Home Assistant.
 
-### 4B. Via Bluetooth: geen account, geen cloud (aanbevolen)
+## 5. Het apparaat naar je broker laten wijzen
 
-Hierbij gaan je wifi- en MQTT-gegevens rechtstreeks via Bluetooth naar de monitor. Qingping krijgt
-niets te zien. Het **wifi-MAC** voor de topics is het **Bluetooth-MAC min 2** (bevestigd op de CGDN1);
+De monitor moet één keer je wifi-netwerk en broker leren. Voor beide manieren staat de monitor in
+**koppelmodus**: houd de **balk bovenop ongeveer 8 seconden** ingedrukt tot het grote wifi-icoon verschijnt.
+
+### 5A. Aanbevolen: via Bluetooth, geen account, geen cloud
+
+Hierbij gaan je wifi- en MQTT-gegevens rechtstreeks via Bluetooth naar de monitor. Je hebt **geen
+Qingping-account, geen app en geen internet** nodig, en Qingping krijgt niets te zien. Het **wifi-MAC** voor de topics is het **Bluetooth-MAC min 2** (bevestigd op de CGDN1);
 dat rekent de integratie of de tool zelf uit.
-
-**Koppelmodus** is voor alle varianten gelijk: houd de **balk bovenop ongeveer 8 seconden** ingedrukt
-tot het grote wifi-icoon verschijnt.
 
 #### Variant 1: vanuit Home Assistant (het makkelijkst)
 
 Nodig: Bluetooth in Home Assistant bij de monitor, dus een Bluetooth-adapter of een **ESPHome
 Bluetooth-proxy met actieve verbindingen** (`bluetooth_proxy: active: true`).
 
-1. Installeer eerst de integratie ([stap 6](#6-de-integratie-installeren)) en zet de monitor in koppelmodus.
+1. Installeer eerst de integratie ([stap 4](#4-de-integratie-installeren)) en zet de monitor in koppelmodus.
 2. Onder Instellingen → Apparaten & diensten verschijnt **"Ontdekt: Qingping …"** → *Instellen via Bluetooth*.
 3. Vul in:
    | Veld | Waarde |
@@ -151,7 +138,7 @@ Bluetooth-proxy met actieve verbindingen** (`bluetooth_proxy: active: true`).
    | MQTT-poort | `1883` |
    | MQTT-gebruiker / -wachtwoord | de aparte gebruiker uit stap 3.1 |
 4. Home Assistant schrijft de gegevens via Bluetooth, wacht tot de monitor publiceert (maximaal 2
-   minuten) en voegt hem toe. Klaar; stap 5 tot en met 7 kun je overslaan.
+   minuten) en voegt hem toe. Klaar; stap 6 en 7 kun je overslaan.
 
 > De wachtwoorden worden alleen tijdens deze wizard gebruikt. Ze worden niet opgeslagen en niet
 > gelogd. Daarom is dit bewust geen *action*: de data van een action komt als `call_service`-event in
@@ -161,7 +148,7 @@ Bluetooth-proxy met actieve verbindingen** (`bluetooth_proxy: active: true`).
 proxy dicht genoeg bij, of de monitor staat niet meer in koppelmodus (die vervalt na een tijdje).
 Bij "nog geen bericht" kloppen meestal het wifi-wachtwoord, het IP of de ACL niet.
 
-#### Variant 2: vanaf een pc met Windows, macOS of Linux
+#### Variant 2: vanaf een pc (Windows-app of commandoregel)
 
 **Windows 11, met een venster (aanbevolen op een pc):**
 
@@ -213,7 +200,35 @@ variant 1 of 2.
 `"` in de wifi-naam of het wifi-wachtwoord, want het instelprotocol scheidt velden met spaties en
 aanhalingstekens. TLS kan het protocol niet instellen.
 
-## 5. Controleren of er berichten binnenkomen
+### 5B. Alternatief: via de Qingping developer portal
+
+Gebruik dit als Bluetooth niet lukt. De portal stuurt de configuratie via de cloud van Qingping:
+Qingping **bewaart dan je broker-adres en de MQTT-gebruiker en het wachtwoord van de monitor**, en
+de monitor heeft tijdens het instellen internet nodig.
+
+
+1. Installeer **Qingping+** of **Qingping IoT** en voeg de monitor toe. Krijg je hem niet gevonden,
+   zet hem dan eerst in koppelmodus.
+2. Log met hetzelfde account in op <https://developer.qingping.co>. Gebruik een pc; de site werkt
+   slecht op een telefoon.
+3. Ga naar **Private Access Config → Configurations → Add Configuration**:
+   | Veld | Waarde |
+   |---|---|
+   | Device model | Qingping Air Monitor Lite |
+   | Private type | **Self-built MQTT** |
+   | Host | het **LAN-IP** van je broker (bijv. `192.168.x.x`) |
+   | Port | `1883` |
+   | User name / Password | de gebruiker uit stap 3.1 |
+   | Up topic | `qingping/{mac}/up` |
+   | Down topic | `qingping/{mac}/down` |
+4. Ga naar **Push Configuration** (of *Device*), kies je monitor en koppel de configuratie eraan.
+5. Zet de monitor in koppelmodus en stel wifi opnieuw in via de app. Bij het opnieuw
+   verbinden haalt de monitor de MQTT-configuratie op. **Wacht ongeveer een minuut**; het eerste
+   bericht komt niet meteen.
+6. Blokkeer daarna bij voorkeur het internet van de monitor (zie [stap 11](#11-privacy-en-beveiliging-dichtzetten)).
+7. Ga door naar [stap 6](#6-controleren-of-er-berichten-binnenkomen).
+
+## 6. Controleren of er berichten binnenkomen
 
 Instellingen → Apparaten & diensten → **MQTT** → *Configureren* → **Luisteren naar een topic** →
 `qingping/#` → *Begin met luisteren*.
@@ -229,14 +244,6 @@ Binnen een minuut hoort een bericht als dit te verschijnen:
 | Niets | De monitor bereikt de broker niet: verkeerd IP, gebruiker of wachtwoord, of geen wifi. Kijk in het log van de Mosquitto-add-on. |
 | `Not authorized` in het Mosquitto-log | De ACL klopt niet (stap 3.2). |
 | Type 10 dat steeds terugkomt | Normaal zolang de integratie nog niet draait; die beantwoordt het. |
-
-## 6. De integratie installeren
-
-**Via HACS:** HACS → ⋮ → *Aangepaste repositories* → URL van deze repo, categorie *Integratie* →
-zoek **QingPing CGDN1** → *Downloaden* → herstart Home Assistant.
-
-**Handmatig:** kopieer de map `custom_components/qingping_cgdn1` naar `config/custom_components/`
-en herstart Home Assistant.
 
 ## 7. Het apparaat toevoegen
 
@@ -269,7 +276,7 @@ standaard uit.
 | Tijdzone | Wordt automatisch bijgehouden, inclusief zomertijd |
 | PM-/CO₂-meetinterval | Standaard uit; eenheid niet gedocumenteerd, alleen voor experimenten |
 
-> "Scherm uit na" doet op recente firmware niets; Qingping-support noemt die instelling zelf nutteloos.
+> "Scherm uit na" doet op recente firmware niets; Qingping noemt die instelling zelf nutteloos.
 
 **Diagnose:** status (realtime/online/offline, met als attributen laatste rapport, rapporttype en
 verwacht interval), batterij en laadstatus, firmware, wifi-signaal, sensorstatus, CO₂-kalibratiestatus.
@@ -345,7 +352,7 @@ Na de koppeling heeft het apparaat **geen internet** meer nodig. De volledige an
    `0.0.0.0`) in plaats van te laten verlopen; anders blijft het apparaat DNS-verzoeken sturen.
 3. **ACL op de broker** zoals in stap 3.2: alleen Home Assistant mag naar `qingping/+/down` schrijven.
 4. **Firmware-updates:** wil je updaten, zet internet dan tijdelijk open, update via de app en sluit
-   daarna weer af. Let op: via route B heb je geen app-koppeling.
+   daarna weer af. Let op: na een Bluetooth-koppeling hangt de monitor niet in de app.
 5. De integratie bewaart **geen SSID, BSSID of HomeKit-salt**, ook al stuurt het apparaat die mee.
 
 ## 12. Terug naar HomeKit of de Qingping-app
@@ -364,7 +371,7 @@ Verwijder daarna de oude invoer van deze integratie, anders blijft de melding "o
 
 | Probleem | Oplossing |
 |---|---|
-| Niets ontdekt | Stap 5: komen er berichten binnen op `qingping/#`? |
+| Niets ontdekt | Stap 6: komen er berichten binnen op `qingping/#`? |
 | Berichten komen binnen, entiteiten blijven "niet beschikbaar" | De HA-gebruiker mag niet naar `qingping/+/down` schrijven, dus het type-11-antwoord komt niet aan. Controleer de ACL. |
 | Maar één update per 15 minuten | Zelfde oorzaak: het realtime-verzoek komt niet aan. |
 | Instelling springt terug | Download de diagnostiek: onder `settings.raw` staat wat het apparaat zelf meldt. Sommige keys negeert de firmware. |
