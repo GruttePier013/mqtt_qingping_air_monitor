@@ -22,13 +22,12 @@ be looked up in public Wi-Fi geolocation databases and often points to a street 
 
 ## 2. Provisioning (one-time setup)
 
-| Route | What Qingping learns or stores |
+| Setup | What Qingping learns or stores |
 |---|---|
-| **A. Developer portal** | Your account, the device MAC, and the Private Access config: **broker LAN address, port, MQTT username and password, topics**. The config reaches the device through Qingping's cloud, so the device needs internet during setup. |
-| **C. Qingping support** | Same as A, plus the details you mailed. |
-| **B. Bluetooth (HA flow or CLI)** | Nothing. Wi-Fi and MQTT settings go straight from Home Assistant or your PC to the device over Bluetooth. The HA flow keeps the passwords in memory for the flow only; they are not stored or logged. |
+| **Bluetooth (HA flow, Windows app or CLI), recommended** | Nothing. Wi-Fi and MQTT settings go straight from Home Assistant or your PC to the device over Bluetooth. The HA flow keeps the passwords in memory for the flow only; they are not stored or logged. |
+| **Developer portal** | Your account, the device MAC, and the Private Access config: **broker LAN address, port, MQTT username and password, topics**. The config reaches the device through Qingping's cloud, so the device needs internet during setup. |
 
-Recommendations for routes A and C:
+Recommendations when you use the developer portal:
 - Use a **dedicated** broker user with the minimum ACL (below), so the leaked credentials are worth little.
 - The broker address is a private LAN address and is not reachable from the internet, as long as
   you never port-forward MQTT.
@@ -96,7 +95,7 @@ your network with your Wi-Fi password in flash.
 - [ ] **ACL**: monitors write `qingping/+/up` and read `qingping/+/down`; only HA writes `qingping/+/down`;
       read access to `qingping/#` only for HA and trusted tools.
 - [ ] Broker **not reachable from the internet** (no port-forward, no public bridge).
-- [ ] Prefer **Bluetooth provisioning** (route B) so your credentials never reach Qingping.
+- [ ] Prefer the **Bluetooth setup** so your credentials never reach Qingping.
 - [ ] Firmware updates: open internet temporarily, update in the app, block again.
 - [ ] Check the **Bluetooth advertisement monitor** for `FDCD` broadcasts from your units.
 - [ ] Share **diagnostics** files, not raw MQTT dumps; raw type-13 messages contain your SSID and BSSID.

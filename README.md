@@ -1,39 +1,75 @@
 <p align="center">
-  <img src="custom_components/qingping_cgdn1/brand/icon@2x.png" alt="QingPing CGDN1" width="120">
+  <img src="custom_components/qingping_cgdn1/brand/icon@2x.png" alt="QingPing CGDN1" width="140">
 </p>
 
 <h1 align="center">QingPing CGDN1 for Home Assistant</h1>
 
 <p align="center">
   Local, cloud-free integration for the <b>Qingping Air Monitor Lite (CGDN1)</b> over your own MQTT broker.<br>
-  Realtime readings, on-device settings, a temperature filter, repairs and diagnostics. No Qingping cloud at runtime.
+  Set the monitor up over Bluetooth, get realtime readings every few seconds, and change its settings from Home Assistant.
 </p>
 
 <p align="center">
+  <a href="https://github.com/GruttePier013/mqtt_qingping_air_monitor/releases"><img src="https://img.shields.io/github/v/release/GruttePier013/mqtt_qingping_air_monitor" alt="Release"></a>
   <a href="https://github.com/hacs/integration"><img src="https://img.shields.io/badge/HACS-Custom-41BDF5.svg" alt="HACS Custom"></a>
+  <a href="https://github.com/GruttePier013/mqtt_qingping_air_monitor/actions/workflows/validate.yml"><img src="https://github.com/GruttePier013/mqtt_qingping_air_monitor/actions/workflows/validate.yml/badge.svg" alt="Validate"></a>
+  <a href="https://github.com/GruttePier013/mqtt_qingping_air_monitor/actions/workflows/tests.yml"><img src="https://github.com/GruttePier013/mqtt_qingping_air_monitor/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.2%2B-blue.svg" alt="Home Assistant 2026.2+">
   <img src="https://img.shields.io/badge/IoT%20class-local%20push-green.svg" alt="Local push">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-lightgrey.svg" alt="MIT"></a>
+  <a href="https://analytics.home-assistant.io/custom_integrations.json"><img src="https://img.shields.io/badge/dynamic/json?url=https://analytics.home-assistant.io/custom_integrations.json&query=$.qingping_cgdn1.total&label=Usage&suffix=%20installs&cacheSeconds=15600" alt="Installs"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/GruttePier013/mqtt_qingping_air_monitor" alt="MIT"></a>
 </p>
 
 <p align="center">
   🇳🇱 <a href="docs/HANDLEIDING.md"><b>Nederlandstalige handleiding</b></a> ·
+  📋 <a href="CHANGELOG.md">Changelog</a> ·
+  🪟 <a href="tools/qingping-provision/README.md">Bluetooth setup app</a> ·
   📡 <a href="docs/PROTOCOL.md">Protocol notes</a> ·
-  🔒 <a href="docs/PRIVACY.md">Privacy &amp; security</a> ·
-  🔧 <a href="tools/qingping-ble-setup/README.md">Offline BLE setup tool</a>
+  🔒 <a href="docs/PRIVACY.md">Privacy &amp; security</a>
+</p>
+
+<p align="center">
+  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=GruttePier013&repository=mqtt_qingping_air_monitor&category=integration"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open in HACS"></a>
 </p>
 
 ---
 
+## Features
+
+- 📶 **Bluetooth setup, no cloud**: point a new or reset monitor at your broker straight from Home Assistant
+  (local adapter or ESPHome proxy), or with the Windows app or command-line tool. No account, no app, no
+  Qingping servers.
+- 🔍 **Zero-config discovery**: monitors that publish on `qingping/<MAC>/up` show up under *Discovered*.
+- ⚡ **Realtime readings**: temperature, humidity, CO₂, PM2.5, PM10 and battery every 5–120 s (your choice;
+  the stock firmware reports every 15 minutes).
+- 🟢 **Connectivity status**: `realtime` / `online` / `offline`, with the last report, report type and
+  expected interval as attributes.
+- 🛠️ **On-device settings from HA**: offsets (absolute and %), screen mode, night mode, auto power-off,
+  clock format, temperature unit, CO₂ automatic calibration, sampling intervals and timezone.
+  Every write is read back from the device and verified.
+- 🕒 **Automatic timezone and DST** on the device clock.
+- 🌡️ **Temperature filter**: removes the CGDN1's artificial jumps and spikes (self-heating
+  compensation switching). A jump is only corrected after it has held for a minute, and the correction
+  clears itself when the device jumps back. The raw value stays available as a separate sensor.
+- 🩺 **Repairs** with a link to the device: offline, sensor fault, and temperature step corrected.
+- 🧾 **Diagnostics download**, with secrets and Wi-Fi identifiers removed.
+- 📉 **Recorder and logbook friendly**: slow values are throttled, noisy attributes are not recorded, and
+  there is no logbook entry per message.
+- 🔒 **Privacy by design**: the HomeKit salt, SSID and BSSID that the device broadcasts are never stored
+  (see [PRIVACY.md](docs/PRIVACY.md)).
+- 🌍 English and Dutch translations.
+- ✅ Test suite (pytest-homeassistant-custom-component), hassfest and HACS validation in CI.
+
 ## Contents
 
 - [Why this integration](#why-this-integration)
-- [Features](#features)
 - [How it works](#how-it-works)
 - [Requirements](#requirements)
-- [Step 1: Point the monitor at your broker](#step-1-point-the-monitor-at-your-broker)
-- [Step 2: Prepare the MQTT broker](#step-2-prepare-the-mqtt-broker)
-- [Step 3: Install the integration](#step-3-install-the-integration)
+- [Step 1: Prepare the MQTT broker](#step-1-prepare-the-mqtt-broker)
+- [Step 2: Install the integration](#step-2-install-the-integration)
+- [Step 3: Point the monitor at your broker](#step-3-point-the-monitor-at-your-broker)
+  - [Recommended: over Bluetooth, no cloud](#recommended-over-bluetooth-no-cloud)
+  - [Alternative: Qingping developer portal](#alternative-qingping-developer-portal)
 - [Step 4: Add the device](#step-4-add-the-device)
 - [Entities](#entities)
 - [Update speed and realtime reporting](#update-speed-and-realtime-reporting)
@@ -46,6 +82,7 @@
 - [FAQ](#faq)
 - [Development](#development)
 - [Credits](#credits)
+- [Disclaimer](#disclaimer)
 - [License](#license)
 
 ---
@@ -62,27 +99,7 @@ The Air Monitor Lite can reach Home Assistant in several ways, and each has a ca
 | **Hand-written MQTT YAML** | Works, but no device registry, no settings, no availability, no acks: the device stops sending without type-11/18 answers. |
 
 This integration talks to the monitor **directly over your local MQTT broker** using Qingping's
-"Private Access" (privatization) feature. After the one-time setup, the device does not need the
-internet at all.
-
-## Features
-
-- 🔍 **Zero-config discovery**: monitors that publish on `qingping/<MAC>/up` show up under *Discovered*.
-- 📶 **Bluetooth provisioning**: a monitor in pairing mode is discovered over BLE (local adapter or
-  ESPHome proxy) and pointed at your broker straight from Home Assistant. No account, no cloud, no app.
-- ⚡ **Realtime readings**: temperature, humidity, CO₂, PM2.5, PM10 and battery every 5–120 s (your choice).
-- 🛠️ **On-device settings from HA**: offsets (absolute and %), screen mode, night mode, auto power-off,
-  clock format, temperature unit, CO₂ automatic calibration, sampling intervals and timezone.
-  Every write is read back from the device and verified.
-- 🕒 **Automatic timezone and DST** on the device clock.
-- 🌡️ **Temperature filter**: removes the CGDN1's artificial jumps and spikes (self-heating
-  compensation switching) and keeps the raw value as a separate, disabled-by-default sensor.
-- 🩺 **Repairs**: device offline, sensor fault, and temperature step detected (with a fix flow to reset the correction).
-- 🧾 **Diagnostics download**, with secrets and Wi-Fi identifiers removed.
-- 📉 **Recorder friendly**: slow-changing values are throttled and noisy attributes are excluded from the database.
-- 🔒 **Privacy by design**: the HomeKit salt, SSID and BSSID that the device broadcasts are never stored (see [PRIVACY.md](docs/PRIVACY.md)).
-- 🌍 English and Dutch translations.
-- ✅ Test suite (pytest-homeassistant-custom-component).
+"Private Access" (self-built MQTT) feature. Set up over Bluetooth, the device never needs the internet.
 
 ## How it works
 
@@ -112,75 +129,14 @@ Details are in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
 - Home Assistant **2026.2** or newer (tested on 2026.2 and 2026.11).
 - The **MQTT** integration and a broker. The official Mosquitto add-on is fine.
-- A Qingping Air Monitor Lite **CGDN1** with stock firmware 4.x (tested with 4.8.5).
-- Once, for provisioning, one of: Bluetooth in Home Assistant (adapter or ESPHome proxy), a PC with
-  Bluetooth (Windows, macOS or Linux), **or** a Qingping account for the developer portal.
+- A Qingping Air Monitor Lite **CGDN1** with stock firmware 4.x (tested with 4.8.5), on 2.4 GHz Wi-Fi.
+- Once, for the setup, **one** of:
+  - Bluetooth in Home Assistant: a local adapter or an ESPHome Bluetooth proxy with active connections
+    near the monitor (recommended);
+  - a PC with Bluetooth (Windows 11 app, or the command-line tool on Windows, macOS or Linux);
+  - a Qingping account for the developer portal (alternative, uses the Qingping cloud).
 
-## Step 1: Point the monitor at your broker
-
-Pick **one** of these routes. Route B needs no Qingping account and keeps your broker credentials local.
-
-### Route A: Qingping developer portal (most common)
-
-1. Add the monitor to the **Qingping+** or **Qingping IoT** app once, so it is linked to your account.
-2. Log in with the same account at <https://developer.qingping.co> (use a desktop browser).
-3. **Private Access Config → Configurations → Add configuration**:
-   - Device model: *Qingping Air Monitor Lite*
-   - Private type: **Self-built MQTT**
-   - Host / port: your broker's **LAN** IP and port (e.g. `1883`)
-   - User name / password: a dedicated broker user (see step 2)
-   - Up topic: `qingping/{mac}/up`, down topic: `qingping/{mac}/down`
-4. **Push configuration** → link the configuration to your device.
-5. Reset the monitor's network settings (hold the top bar ~8 s until the large Wi-Fi icon) and
-   set up Wi-Fi again in the app. The monitor fetches the MQTT config and starts publishing.
-6. Optional but recommended: block the monitor's internet access afterwards (see [PRIVACY.md](docs/PRIVACY.md)).
-
-> The portal stores your broker address and credentials on Qingping's servers. Route B avoids that.
-
-### Route B: over Bluetooth, no account, no cloud (recommended)
-
-**B1. From Home Assistant itself** (needs a Bluetooth adapter or an ESPHome Bluetooth proxy with
-active connections near the monitor):
-
-1. Put the monitor in pairing mode: hold the top bar about 8 s until the large Wi-Fi icon appears.
-2. *Settings → Devices & services → Discovered → Qingping …* → **Set up over Bluetooth**.
-3. Enter the Wi-Fi network, and the broker **LAN IP**, port and dedicated MQTT user (the host is
-   prefilled from your MQTT integration).
-4. The integration writes the settings over BLE, waits until the monitor publishes on
-   `qingping/<MAC>/up`, and adds it.
-
-The passwords are only used during the flow: they are not stored in the config entry and not
-logged. This is deliberately a config flow and **not an action**: action data is fired as a
-`call_service` event, which the recorder stores in the database, so a password in an action would
-end up in plain text in `home-assistant_v2.db` and in automation traces.
-
-**B2. From a PC:** [`tools/qingping-provision`](tools/qingping-provision/README.md), which uses the
-same protocol code (bleak, MIT):
-
-- **Windows 11 app:** `QingpingProvision.exe` from the [releases](https://github.com/GruttePier013/mqtt_qingping_air_monitor/releases)
-  (no Python needed), or `start_gui.bat`. Scan, pick the monitor, enter Wi-Fi and broker, write.
-- **Command line** (Windows, macOS, Linux):
-
-```text
-pip install -r tools/qingping-provision/requirements.txt
-python tools/qingping-provision/qingping_provision.py scan
-python tools/qingping-provision/qingping_provision.py provision --address 7C:C2:94:00:BE:F1 \
-    --ssid MyIoTNetwork --mqtt-host 192.168.1.10 --mqtt-user qingping
-```
-
-The Wi-Fi MAC used in the topics is the **Bluetooth MAC minus 2** (confirmed on the CGDN1). Both
-routes derive it automatically.
-
-**B3. Original Linux tool:** [`tools/qingping-ble-setup`](tools/qingping-ble-setup/README.md) holds
-[bitrate16/qingping](https://github.com/bitrate16/qingping) (AGPL-3.0, unmodified), the
-reverse-engineering work this route is based on. It needs Linux with `gatttool`.
-
-### Route C: ask Qingping support
-
-Mail support with the device MAC and your broker details and ask for the "privatization function".
-Same privacy trade-off as route A.
-
-## Step 2: Prepare the MQTT broker
+## Step 1: Prepare the MQTT broker
 
 Give the monitors their **own broker user** with the minimum rights:
 
@@ -191,34 +147,109 @@ Give the monitors their **own broker user** with the minimum rights:
 | Home Assistant user | `qingping/#` | read + write |
 | **everybody else** | `qingping/+/down` | **no write** |
 
-> ⚠️ **Important:** the stock firmware accepts a firmware-update command (type 23) on the down topic and
-> **does not verify signatures**. Anyone who can write to `qingping/<MAC>/down` can replace the firmware.
-> Keep write access to the down topics limited to Home Assistant, and never expose the broker to the internet.
+> [!WARNING]
+> The stock firmware accepts a firmware-update command (type 23) on the down topic and **does not verify
+> signatures**. Anyone who can write to `qingping/<MAC>/down` can replace the firmware. Keep write access
+> to the down topics limited to Home Assistant, and never expose the broker to the internet.
 
 For the Mosquitto add-on, see [`examples/mosquitto/`](examples/mosquitto/) for a ready-to-adapt ACL
 and the add-on `customize` options.
 
-Check that messages arrive: **Settings → Devices & services → MQTT → Configure → Listen to a topic**
-→ `qingping/#`. You should see a type 13 message about every minute.
-
-## Step 3: Install the integration
+## Step 2: Install the integration
 
 ### HACS (custom repository)
 
-1. HACS → ⋮ → **Custom repositories** → add `https://github.com/GruttePier013/mqtt_qingping_air_monitor`, category *Integration*.
+1. Click **Open in HACS** at the top of this page, or: HACS → ⋮ → **Custom repositories** → add
+   `https://github.com/GruttePier013/mqtt_qingping_air_monitor`, category *Integration*.
 2. Search for **QingPing CGDN1** → *Download*.
 3. Restart Home Assistant.
 
 ### Manual
 
-Copy `custom_components/qingping_cgdn1` into `<config>/custom_components/` and restart Home Assistant.
+Download `qingping_cgdn1.zip` from the [latest release](https://github.com/GruttePier013/mqtt_qingping_air_monitor/releases/latest),
+unzip it into `<config>/custom_components/qingping_cgdn1/` and restart Home Assistant.
+
+## Step 3: Point the monitor at your broker
+
+The monitor has to learn your Wi-Fi network and broker once. Both ways below need the monitor in
+**pairing mode**: hold the top bar about 8 s until the large Wi-Fi icon appears.
+
+### Recommended: over Bluetooth, no cloud
+
+The integration and the setup app talk to the monitor directly over Bluetooth. You need **no Qingping
+account, no app and no internet**; your Wi-Fi and broker passwords never leave your network.
+
+**From Home Assistant** (easiest, needs a Bluetooth adapter or an ESPHome Bluetooth proxy with active
+connections near the monitor):
+
+1. Put the monitor in pairing mode.
+2. *Settings → Devices & services → Discovered → Qingping …* → **Set up over Bluetooth**.
+3. Enter the Wi-Fi network, and the broker **LAN IP**, port and the monitor's MQTT user from step 1
+   (the host is prefilled from your MQTT integration).
+4. The integration writes the settings over BLE, waits until the monitor publishes on
+   `qingping/<MAC>/up`, and adds it. Done: you can skip step 4.
+
+The passwords are only used during the flow: they are not stored in the config entry and not logged.
+This is deliberately a config flow and **not an action**: action data is fired as a `call_service`
+event, which the recorder stores, so a password in an action would end up in plain text in the
+database and in automation traces.
+
+**From a PC** (when Home Assistant has no Bluetooth near the monitor): the
+[setup app and command-line tool](tools/qingping-provision/README.md) use the same protocol code.
+
+- **Windows 11 app:** download `QingpingProvision.exe` from the
+  [releases](https://github.com/GruttePier013/mqtt_qingping_air_monitor/releases) (no Python needed), or
+  run `start_gui.bat` from the repository. Scan, pick the monitor, enter Wi-Fi and broker, **Write to monitor**.
+  It checks the Bluetooth state, explains what went wrong, and ends with a checklist.
+- **Command line** (Windows, macOS, Linux):
+
+  ```text
+  pip install -r tools/qingping-provision/requirements.txt
+  python tools/qingping-provision/qingping_provision.py scan
+  python tools/qingping-provision/qingping_provision.py provision --address 7C:C2:94:00:BE:F1 \
+      --ssid MyIoTNetwork --mqtt-host 192.168.1.10 --mqtt-user qingping
+  ```
+
+The Wi-Fi MAC used in the topics is the **Bluetooth MAC minus 2** (confirmed on the CGDN1); all tools
+derive it automatically.
+
+<details>
+<summary>Original Linux tool</summary>
+
+[`tools/qingping-ble-setup`](tools/qingping-ble-setup/README.md) holds
+[bitrate16/qingping](https://github.com/bitrate16/qingping) (AGPL-3.0, unmodified), the
+reverse-engineering work this setup is based on. It needs Linux with `gatttool`.
+
+</details>
+
+### Alternative: Qingping developer portal
+
+Use this if you can't use Bluetooth. The portal sends the configuration through Qingping's cloud, so
+**Qingping stores your broker address and the monitor's MQTT user and password**, and the monitor needs
+internet during the setup.
+
+1. Add the monitor to the **Qingping+** or **Qingping IoT** app once, so it is linked to your account.
+2. Log in with the same account at <https://developer.qingping.co> (use a desktop browser).
+3. **Private Access Config → Configurations → Add configuration**:
+   - Device model: *Qingping Air Monitor Lite*
+   - Private type: **Self-built MQTT**
+   - Host / port: your broker's **LAN** IP and port (e.g. `1883`)
+   - User name / password: the monitor's MQTT user from step 1
+   - Up topic: `qingping/{mac}/up`, down topic: `qingping/{mac}/down`
+4. **Push configuration** → link the configuration to your device.
+5. Put the monitor in pairing mode and set up Wi-Fi again in the app. The monitor fetches the MQTT
+   config and starts publishing.
+6. Recommended: block the monitor's internet access afterwards (see [PRIVACY.md](docs/PRIVACY.md)).
 
 ## Step 4: Add the device
 
-- **Automatic:** publishing monitors appear under **Settings → Devices & services → Discovered**. Click *Add* and give it a name.
-- **Bluetooth:** a monitor in pairing mode also appears under *Discovered*; see [route B1](#route-b-over-bluetooth-no-account-no-cloud-recommended).
-- **Manual:** *Add integration* → **QingPing CGDN1**. The flow listens on MQTT for 10 seconds and offers the
-  monitors it hears. Otherwise, enter the 12-character MAC address used in the topic.
+Check that messages arrive first: **Settings → Devices & services → MQTT → Configure → Listen to a
+topic** → `qingping/#`. You should see a type 13 message about every minute.
+
+- **Automatic:** publishing monitors appear under **Settings → Devices & services → Discovered**. Click
+  *Add* and give it a name.
+- **Manual:** *Add integration* → **QingPing CGDN1**. The flow listens on MQTT for 10 seconds and offers
+  the monitors it hears. Otherwise, enter the 12-character MAC address used in the topic.
 
 Each monitor is a separate config entry. The realtime **update interval** is the *Update interval*
 number entity on the device page (5–120 s, default 15 s).
@@ -273,7 +304,7 @@ Entity IDs are `<domain>.<device_name>_<key>`. Names are translated (English/Dut
 | Update interval | 5–120 s, slider, step 5 s | integration-side (realtime interval) |
 | Temperature step correction | −5 … +5 °C | integration-side correction (restored after restart) |
 
-¹ Qingping support has called `display_off_time` "useless" and it has no visible effect on recent firmware.
+¹ Qingping itself has called `display_off_time` "useless" and it has no visible effect on recent firmware.
 ² The unit of the sampling intervals is undocumented for the CGDN1.
 
 ## Update speed and realtime reporting
@@ -350,14 +381,15 @@ A full example that records only temperature, humidity and CO₂ is in
 Short version, with the full analysis in [docs/PRIVACY.md](docs/PRIVACY.md):
 
 - **At runtime nothing leaves your LAN.** The integration only talks to your broker.
-- **Setup via the portal** (routes A and C) stores your broker address and credentials at Qingping. Route B avoids that.
+- **Bluetooth setup** keeps everything local. The **developer portal** stores your broker address and the
+  monitor's MQTT credentials at Qingping.
 - The **device** contacts Qingping/Xiaomi endpoints while it has internet: firmware checks, weather by
   public-IP location, and pairing status. Block its internet after setup and answer its DNS lookups
   locally to avoid a DNS storm.
 - The device's MQTT is **plain TCP**. Keep it on a trusted or IoT VLAN.
 - Type 13 contains your **SSID, router BSSID and a HomeKit salt**. This integration drops them on
   arrival: they are not in entities, attributes, the database or diagnostics.
-- **Firmware updates over MQTT are unsigned.** Restrict write access to the down topics (see step 2).
+- **Firmware updates over MQTT are unsigned.** Restrict write access to the down topics (see step 1).
 
 ## HomeKit
 
@@ -371,12 +403,14 @@ the code on the device.
 
 | Symptom | Check |
 |---|---|
-| Nothing under *Discovered* | Listen to `qingping/#` in the MQTT settings. No messages means the broker address, user or ACL is wrong, or the device has no Wi-Fi. |
+| Monitor not found over Bluetooth | Is it in pairing mode (large Wi-Fi icon)? Pairing mode ends after a few minutes. For an ESPHome proxy, *active connections* must be on. |
+| Nothing under *Discovered* after setup | Listen to `qingping/#` in the MQTT settings. No messages means the broker address, user or ACL is wrong, or the device has no Wi-Fi (2.4 GHz only). The Mosquitto log shows `not authorised` for a wrong user or password. |
 | Messages arrive but entities stay *unavailable* | The device waits for the type-11 answer. Check that the HA MQTT user may **write** `qingping/+/down`. |
-| Updates only every 15 min | The realtime request is not arriving: same ACL check. Look at the *Status* (`online` instead of `realtime`, attribute `report_type`) and the debug log. |
+| Updates only every 15 min | The realtime request is not arriving: same ACL check. The *Status* shows `online` instead of `realtime`; see its `report_type` attribute and the debug log. |
 | Settings don't stick | Open diagnostics: `settings.raw` shows what the device reported last. Some keys (`display_off_time`) are ignored by the firmware. |
 | Wrong clock | The timezone is managed automatically. Make sure the HA timezone is right. |
 | Offline repair after a restart | Normal until the first message. It clears itself. |
+| Temperature jumps | The filter handles them; compare with *Temperature unfiltered*. See [Temperature filter](#temperature-filter). |
 
 Debug logging:
 
@@ -386,9 +420,14 @@ logger:
     custom_components.qingping_cgdn1: debug
 ```
 
-When opening an issue, attach the **diagnostics** download (Settings → Devices → your monitor → ⋮ → *Download diagnostics*).
+Download the **diagnostics** (Settings → Devices → your monitor → ⋮ → *Download diagnostics*; secrets and
+Wi-Fi identifiers are removed) and open an
+[issue](https://github.com/GruttePier013/mqtt_qingping_air_monitor/issues).
 
 ## FAQ
+
+**Do I need a Qingping account?**
+No, not with the Bluetooth setup. Only the developer portal needs one.
 
 **Does it work with the CGS1 / CGS2 / CGP22C?**
 Not yet. The CGS1 and CGS2 use the same JSON protocol with extra fields (tVOC, noise), so support is
@@ -413,8 +452,7 @@ confirmed for this firmware.
 
 **Qingping is building an official integration. Why this one?**
 Their `qingpingiot` integration was not in Home Assistant core at the time of writing. This one focuses
-on the CGDN1: the temperature filter, write verification, repairs, privacy redaction and the offline
-provisioning route.
+on the CGDN1: local Bluetooth setup, the temperature filter, write verification, repairs and privacy redaction.
 
 ## Development
 
@@ -424,7 +462,19 @@ pip install -r requirements_test.txt
 pytest
 ```
 
-CI runs `hassfest`, the HACS validation and the test suite on every push (see `.github/workflows/`).
+GitHub Actions run on every push and pull request: hassfest, the HACS validation and the test suite.
+Changes to the setup tool also build the Windows app.
+
+### Releasing
+
+1. Raise `version` in `custom_components/qingping_cgdn1/manifest.json`.
+2. Add a `## <version>` section at the top of `CHANGELOG.md`.
+3. Push to `main` and publish a GitHub release with tag `v<version>`.
+
+The *Release ZIP* workflow checks that the tag matches the manifest version and attaches
+`qingping_cgdn1.zip` (what HACS installs) and its `.sha256` checksum. Run it by hand
+(*Actions → Release ZIP → Run workflow*) to add both to an older release. The *Windows GUI* workflow
+builds `QingpingProvision.exe`.
 
 Repository layout:
 
@@ -433,8 +483,9 @@ custom_components/qingping_cgdn1/   the integration (MIT)
 tests/                              pytest suite
 docs/                               protocol, privacy, Dutch guide
 examples/                           Mosquitto ACL, recorder/logbook, automation
-tools/qingping-provision/           cross-platform BLE provisioning CLI (Windows/macOS/Linux, MIT)
+tools/qingping-provision/           Bluetooth setup: Windows 11 app and CLI (Windows/macOS/Linux, MIT)
 tools/qingping-ble-setup/           original Linux BLE tool (bitrate16, AGPL-3.0, unmodified)
+.github/workflows/                  validation, tests, release ZIP, Windows app build
 ```
 
 ## Credits
@@ -446,9 +497,12 @@ tools/qingping-ble-setup/           original Linux BLE tool (bitrate16, AGPL-3.0
 - [bitrate16/qingping](https://github.com/bitrate16/qingping): BLE provisioning protocol and tool.
 - [nemethhh/esphome-qingping-cgdn1](https://github.com/nemethhh/esphome-qingping-cgdn1): stock firmware analysis (OTA over MQTT).
 
-Not affiliated with or endorsed by Qingping Technology (Beijing) Co., Ltd. "Qingping" is a trademark of its
-owner. The integration icon shows the Qingping Air Monitor Lite product and is used only to identify the
-supported device; all rights to that image remain with Qingping.
+## Disclaimer
+
+This is an unofficial, community-made integration. It is not affiliated with or endorsed by Qingping
+Technology (Beijing) Co., Ltd. "Qingping" is a trademark of its owner. The integration icon shows the
+Qingping Air Monitor Lite product and is used only to identify the supported device; all rights to that
+image remain with Qingping. The integration comes without any warranty.
 
 ## License
 
