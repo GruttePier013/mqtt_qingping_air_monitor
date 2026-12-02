@@ -1,0 +1,52 @@
+# Attach qingping_cgdn1.zip and its .sha256 to a release that has none:
+# - automatically when a release is published by hand in the GitHub web interface;
+# - by hand for an existing tag (Actions -> Release assets -> Run workflow, tag e.g. v2.4.0).
+# Releases from "Make release" already carry both files (and do not trigger this workflow).
+
+name: Release assets
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag, e.g. v2.4.0"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  DOMAIN: qingping_cgdn1
+
+jobs:
+  assets:
+    name: Zip and checksum
+    runs-on: ubuntu-latest
+    steps:
+      - name: 🏷️ Tag
+        id: tag
+        run: echo "tag=${{ github.event.release.tag_name || inputs.tag }}" >> "$GITHUB_OUTPUT"
+
+      - name: 📥 Checkout the tag
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+
+      - name: 👀 Manifest version matches the tag
+        run: |
+          version=$(jq -r '.version' "custom_components/$DOMAIN/manifest.json")
+          if [ "v$version" != "${{ steps.tag.outputs.tag }}" ] && [ "$version" != "${{ steps.tag.outputs.tag }}" ]; then
+            echo "::error::manifest.json says $version, the tag is ${{ steps.tag.outputs.tag }}"
+            exit 1
+          fi
+
+      - name: 📦 Zip, checksum and upload
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          (cd "custom_components/$DOMAIN" && zip -qr -X "$GITHUB_WORKSPACE/$DOMAIN.zip" ./ -x '*__pycache__*' '*.pyc')
+          sha256sum "$DOMAIN.zip" > "$DOMAIN.zip.sha256"
+          cat "$DOMAIN.zip.sha256"
+          gh release upload "${{ steps.tag.outputs.tag }}" "$DOMAIN.zip" "$DOMAIN.zip.sha256" --clobber

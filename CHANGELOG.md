@@ -1,6 +1,8 @@
 # Changelog
 
 ## 2.4.1
+### Releases
+- One-click **Make release** workflow: runs the tests, takes the version from `manifest.json` and the text from this changelog, creates tag `v<version>` with `qingping_cgdn1.zip` (for HACS), its `.sha256` and `QingpingProvision.exe` attached. *Release assets* adds the ZIP and checksum to a release published by hand.
 ### Docs
 - README and Dutch guide rewritten: Bluetooth setup (from Home Assistant, the Windows app or the CLI) is the recommended route, the Qingping developer portal the alternative; the "ask Qingping support" route is removed. Features above the table of contents, badges, *Open in HACS*, manual install from the release ZIP, a *Releasing* section and a disclaimer.
 ### Temperature step filter

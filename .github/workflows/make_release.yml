@@ -1,0 +1,95 @@
+# Make a release with one click (Actions -> Make release -> Run workflow).
+# The version comes from custom_components/qingping_cgdn1/manifest.json, the release text from that
+# version's section in CHANGELOG.md ("## 1.2.3" or "## [1.2.3]"). The tag (v<version>) is set on the
+# commit the workflow runs on (main by default). The tests run first.
+# Assets: qingping_cgdn1.zip (for HACS, zip_release), qingping_cgdn1.zip.sha256 and
+# QingpingProvision.exe (Windows Bluetooth setup app).
+
+name: Make release
+
+on:
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: "Mark as pre-release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  DOMAIN: qingping_cgdn1
+
+jobs:
+  test:
+    name: Tests before release
+    uses: ./.github/workflows/tests.yml
+
+  release:
+    name: Make release
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - name: 📥 Checkout the repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: 🔢 Version from the manifest
+        id: version
+        run: |
+          manifest="custom_components/$DOMAIN/manifest.json"
+          version=$(jq -r '.version' "$manifest")
+          if [ -z "$version" ] || [ "$version" = "null" ]; then
+            echo "::error::No version in $manifest"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "::error::Tag v$version already exists: raise the version in $manifest first"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
+      - name: 📝 Release text from CHANGELOG.md
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          awk -v v="$version" '
+            ($0 == "## " v || index($0, "## [" v "]") == 1) { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::No section '## $version' in CHANGELOG.md (rename '## Unreleased' to '## $version')"
+            exit 1
+          fi
+          printf '\n### Upgrade\nUpdate via HACS and restart Home Assistant. Existing devices and settings stay.\n' >> notes.md
+
+      - name: 📦 Zip and checksum
+        run: |
+          (cd "custom_components/$DOMAIN" && zip -qr -X "$GITHUB_WORKSPACE/$DOMAIN.zip" ./ -x '*__pycache__*' '*.pyc')
+          sha256sum "$DOMAIN.zip" > "$DOMAIN.zip.sha256"
+          unzip -l "$DOMAIN.zip"
+          cat "$DOMAIN.zip.sha256"
+          printf '\n### Checksum\n```\n%s\n```\nCheck with `sha256sum -c %s.zip.sha256`. `QingpingProvision.exe` (Windows Bluetooth setup app) is added by the next job.\n' \
+            "$(cat "$DOMAIN.zip.sha256")" "$DOMAIN" >> notes.md
+
+      - name: 🚀 Create the tag and the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          extra=""
+          if [ "${{ inputs.prerelease }}" = "true" ]; then extra="--prerelease"; fi
+          gh release create "v$version" "$DOMAIN.zip" "$DOMAIN.zip.sha256" \
+            --target "$GITHUB_SHA" --title "v$version" --notes-file notes.md $extra
+
+  windows:
+    name: Windows setup app
+    needs: release
+    uses: ./.github/workflows/windows-gui.yml
+    with:
+      release_tag: ${{ needs.release.outputs.tag }}
