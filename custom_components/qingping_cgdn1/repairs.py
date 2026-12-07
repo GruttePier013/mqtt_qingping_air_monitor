@@ -3,8 +3,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import voluptuous as vol
-
 from homeassistant.components.repairs import RepairsFlow
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResult
@@ -93,26 +91,31 @@ def clear_all(hass: HomeAssistant, mac: str) -> None:
 
 
 class TempStepRepairFlow(RepairsFlow):
-    """Acknowledge a temperature step, optionally reset the correction."""
+    """Decide about a corrected temperature step: keep it, or the new level is right."""
 
     def __init__(self, data: dict[str, Any] | None) -> None:
         self._data = data or {}
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
-        return await self.async_step_confirm()
+    def _client(self) -> Any:
+        entry = self.hass.config_entries.async_get_entry(self._data.get("entry_id", ""))
+        return getattr(entry, "runtime_data", None) if entry else None
 
-    async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> FlowResult:
-        if user_input is not None:
-            if user_input.get("reset"):
-                entry = self.hass.config_entries.async_get_entry(self._data.get("entry_id", ""))
-                client = getattr(entry, "runtime_data", None) if entry else None
-                if client is not None:
-                    client.set_temp_step(0.0)
-            return self.async_create_entry(data={})
-        return self.async_show_form(
-            step_id="confirm",
-            data_schema=vol.Schema({vol.Optional("reset", default=False): bool}),
-        )
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        return self.async_show_menu(step_id="init", menu_options=["keep", "reset"])
+
+    async def async_step_keep(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        """The old level is correct: keep the correction, it no longer expires."""
+        client = self._client()
+        if client is not None:
+            client.keep_temp_step()
+        return self.async_create_entry(data={})
+
+    async def async_step_reset(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        """The new level is correct: correction to 0."""
+        client = self._client()
+        if client is not None:
+            client.set_temp_step(0.0)
+        return self.async_create_entry(data={})
 
 
 async def async_create_fix_flow(

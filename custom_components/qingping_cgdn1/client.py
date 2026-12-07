@@ -52,12 +52,25 @@ from .const import (
     TEMP_LOWPASS_TIME_CONSTANT,
     TEMP_OUTLIER_RADIUS,
     TEMP_OUTLIER_WINDOW,
+    TEMP_REF_INTERVAL,
+    TEMP_REF_STABLE,
+    TEMP_REF_WINDOW,
     TEMP_STEP_CONFIRM,
+    TEMP_STEP_CONFIRM_TIME,
+    TEMP_STEP_FLAT_TOL,
+    TEMP_STEP_GROW_RATIO,
     TEMP_STEP_MAX,
     TEMP_STEP_MAX_GAP,
+    TEMP_STEP_MAX_HOLD,
     TEMP_STEP_MAX_MISSES,
+    TEMP_STEP_PROVISIONAL,
+    TEMP_STEP_RECOVER_RATIO,
+    TEMP_STEP_RECOVER_TIME,
+    TEMP_STEP_RELAX_RATIO,
+    TEMP_STEP_RELEASE_TIME,
     TEMP_STEP_REVERT_TOL,
     TEMP_STEP_THRESHOLD,
+    TEMP_STEP_TREND_TOL,
     TEMP_STEP_ZERO_TOL,
     WATCHDOG_INTERVAL,
 )
@@ -116,9 +129,11 @@ class QingpingClient:
         self.temp_step: float = 0.0
         self._prev_raw: float | None = None
         self._prev_raw_t = 0.0
-        self._pending: dict[str, float] | None = None  # unconfirmed step candidate
+        self._pending: dict[str, Any] | None = None  # unconfirmed step candidate
         self._window: deque[float] = deque(maxlen=TEMP_OUTLIER_WINDOW)
         self._lowpass: float | None = None
+        self._active: dict[str, Any] | None = None  # confirmed, provisional correction
+        self._ref: deque[tuple[float, float]] = deque()  # (device ts, corrected level)
 
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[Callable[[], None]] = []
@@ -484,17 +499,27 @@ class QingpingClient:
         """Step correction, then outlier (median window) + low-pass.
 
         A jump of TEMP_STEP_THRESHOLD or more between two samples is only a
-        *candidate*. It is corrected (and a repair raised) once the new level
-        has held for TEMP_STEP_CONFIRM samples. If the reading returns to the
-        old level first, it was a transient: nothing is corrected, no repair.
-        While a candidate is pending the output is held at the old level.
-        A confirmed step that brings the correction back to ~0 means the
-        device recovered: the correction and the repair are cleared.
+        *candidate*; the output is held at the old level while it is verified:
+
+        * back within TEMP_STEP_REVERT_TOL of the old level -> transient, ignored;
+        * relaxing back towards the old level (the shape of a firmware
+          self-heating/compensation artefact) -> transient: it is held until it
+          is back, never corrected (at most TEMP_STEP_MAX_HOLD);
+        * flat at the new level for TEMP_STEP_CONFIRM_TIME (and at least
+          TEMP_STEP_CONFIRM samples) without drifting back -> real step:
+          corrected, and a repair is raised;
+        * a jump back to a level that was stable earlier (within
+          TEMP_REF_WINDOW) -> the device recovered from a drift: no correction.
+
+        A correction is provisional: it is revoked when the raw reading returns
+        to (at least halfway back to) the level from before the step for
+        TEMP_STEP_RECOVER_TIME, and it expires after TEMP_STEP_PROVISIONAL
+        unless it was kept in the repair dialog.
 
         Sign: correction = old level - new level, so a drop gives a positive
         correction (added to the reading) and a rise a negative one.
         """
-        t = float(ts) if ts else time.monotonic()
+        t = float(ts) if ts else time.time()
         if self._prev_raw is not None and t <= self._prev_raw_t:
             # duplicate or out-of-order sample (e.g. history after realtime)
             return self._lowpass if self._lowpass is not None else value + self.temp_step
@@ -504,21 +529,20 @@ class QingpingClient:
             _LOGGER.debug("%s step candidate dropped: gap too large to verify", self.mac)
             self._pending = None
 
+        self._watch_active_step(value, t)
+
         if self._pending is not None:
             self._check_pending(value, t)
         elif gap_ok and abs(value - self._prev_raw) >= TEMP_STEP_THRESHOLD:
-            delta = value - self._prev_raw
-            self._pending = {"base": self._prev_raw, "level": value, "delta": delta,
-                             "count": 1, "misses": 0, "ts": dt_util.now().timestamp()}
-            _LOGGER.debug("%s temperature step candidate %+.2f °C (%.2f -> %.2f)",
-                          self.mac, delta, self._prev_raw, value)
-            self._prev_raw, self._prev_raw_t = value, t
+            self._new_candidate(value, t)
         else:
             self._prev_raw, self._prev_raw_t = value, t
 
-        value += self.temp_step
         if self._pending is not None:
-            value -= self._pending["delta"]  # hold the old level until decided
+            value = self._pending["base"] + self.temp_step  # hold the old level
+        else:
+            value += self.temp_step
+            self._record_ref(value, t)
 
         self._window.append(value)
         if len(self._window) >= 3:
@@ -534,64 +558,252 @@ class QingpingClient:
         return self._lowpass
 
     @callback
+    def _new_candidate(self, value: float, t: float) -> None:
+        base = self._prev_raw
+        assert base is not None
+        delta = value - base
+        self._prev_raw, self._prev_raw_t = value, t
+        if self._was_stable_level(value + self.temp_step):
+            # A jump back to where the reading was before a slow drift: the
+            # device recovered, the level before the jump was the wrong one.
+            _LOGGER.info("%s temperature jumped %+.2f °C back to an earlier stable level "
+                         "(%.2f °C): not corrected", self.mac, delta, value + self.temp_step)
+            self._window.clear()  # the median would otherwise hold the drifted level
+            return
+        self._pending = {"base": base, "level": value, "peak": value, "delta": delta,
+                         "t": t, "count": 1, "misses": 0, "grow": 0, "relaxed": False,
+                         "samples": [(t, value)], "recent": [(t, value)],
+                         "ts": dt_util.now().timestamp()}
+        _LOGGER.debug("%s temperature step candidate %+.2f °C (%.2f -> %.2f)",
+                      self.mac, delta, base, value)
+
+    @callback
     def _check_pending(self, value: float, t: float) -> None:
         p = self._pending
         assert p is not None
-        delta = p["delta"]
-        if abs(value - p["base"]) <= TEMP_STEP_REVERT_TOL:
-            _LOGGER.debug("%s step candidate %+.2f °C reverted after %d sample(s): ignored",
-                          self.mac, delta, int(p["count"]))
+        base, peak = p["base"], p["peak"]
+        span = peak - base
+        self._prev_raw, self._prev_raw_t = value, t
+
+        p["recent"].append((t, value))
+        while t - p["recent"][0][0] > TEMP_STEP_RELEASE_TIME:
+            p["recent"].pop(0)
+        if self._back_at_old_level(p, value):
+            _LOGGER.debug("%s step candidate %+.2f °C %s after %.0f s: ignored", self.mac,
+                          span, "relaxed back" if p["relaxed"] else "reverted", t - p["t"])
             self._pending = None
-            self._prev_raw, self._prev_raw_t = value, t
             return
-        if abs(value - p["level"]) <= max(TEMP_STEP_REVERT_TOL, abs(delta) / 2):
+        if t - p["t"] > TEMP_STEP_MAX_HOLD:
+            _LOGGER.info("%s temperature step candidate %+.2f °C neither settled nor returned "
+                         "within %d min: released uncorrected", self.mac, span,
+                         TEMP_STEP_MAX_HOLD // 60)
+            self._pending = None
+            return
+
+        progress = (value - base) / span  # 1 = at the peak, 0 = back at the old level
+        if progress < 0:
+            p["misses"] += 1  # other side of the old level: spike
+        elif progress > TEMP_STEP_GROW_RATIO:
+            p["grow"] += 1  # further away than the peak: a spike, or the jump continues
+            if p["grow"] >= 2:
+                p.update(peak=value, level=value, delta=value - base, count=1, misses=0,
+                         grow=0, samples=[(t, value)])
+            else:
+                p["misses"] += 1
+        elif progress < TEMP_STEP_RELAX_RATIO:
+            # Relaxing towards the old level: a transient, never a step. Keep
+            # holding the old level until it is back (or the hold expires).
+            if not p["relaxed"]:
+                _LOGGER.debug("%s step candidate %+.2f °C relaxes back: transient, holding",
+                              self.mac, span)
+            p.update(relaxed=True, misses=0, grow=0)
+            return
+        else:
+            p.update(misses=0, grow=0)
             p["count"] += 1
-            p["misses"] = 0
-            self._prev_raw, self._prev_raw_t = value, t
-            if p["count"] >= TEMP_STEP_CONFIRM:
+            p["samples"].append((t, value))
+            if not p["relaxed"] and self._settled(p, t):
                 self._confirm_step(p)
             return
-        p["misses"] += 1  # off both levels: treat as a spike, keep comparing to the level
+
         if p["misses"] >= TEMP_STEP_MAX_MISSES:
-            _LOGGER.debug("%s step candidate %+.2f °C dropped: level not stable",
-                          self.mac, delta)
+            _LOGGER.debug("%s step candidate %+.2f °C dropped: level not stable", self.mac, span)
             self._pending = None
-            self._prev_raw, self._prev_raw_t = value, t
+
+    @staticmethod
+    def _back_at_old_level(p: dict[str, Any], value: float) -> bool:
+        """Back at the old level; a relaxing transient must also have stopped relaxing."""
+        off = abs(value - p["base"])
+        if not p["relaxed"]:
+            return off <= TEMP_STEP_REVERT_TOL
+        if off <= TEMP_STEP_FLAT_TOL:
+            return True
+        recent = [v for _, v in p["recent"]]
+        return (
+            off <= TEMP_STEP_REVERT_TOL
+            and p["recent"][-1][0] - p["recent"][0][0] >= TEMP_STEP_RELEASE_TIME * 0.9
+            and max(recent) - min(recent) <= TEMP_STEP_FLAT_TOL / 2
+        )
+
+    @staticmethod
+    def _settled(p: dict[str, Any], t: float) -> bool:
+        """New level held flat for TEMP_STEP_CONFIRM_TIME, not drifting back."""
+        if p["count"] < TEMP_STEP_CONFIRM or t - p["t"] < TEMP_STEP_CONFIRM_TIME:
+            return False
+        recent = [v for ts, v in p["samples"] if t - ts <= TEMP_STEP_CONFIRM_TIME]
+        if len(recent) < TEMP_STEP_CONFIRM or max(recent) - min(recent) > TEMP_STEP_FLAT_TOL:
+            return False
+        times = [ts for ts, _ in p["samples"] if t - ts <= TEMP_STEP_CONFIRM_TIME]
+        slope = statistics.linear_regression(times, recent).slope if len(set(recent)) > 1 else 0.0
+        towards_old = -slope * TEMP_STEP_CONFIRM_TIME * (1 if p["delta"] > 0 else -1)
+        if towards_old > TEMP_STEP_TREND_TOL:
+            return False  # still drifting back: not a step (yet)
+        p["level"] = statistics.median(recent)
+        p["delta"] = p["level"] - p["base"]
+        return True
 
     @callback
-    def _confirm_step(self, p: dict[str, float]) -> None:
+    def _confirm_step(self, p: dict[str, Any]) -> None:
         self._pending = None
         delta = p["delta"]
-        new_step = round(self.temp_step - delta, 2)
+        previous = self.temp_step
+        new_step = round(previous - delta, 2)
         if abs(new_step) <= TEMP_STEP_ZERO_TOL:
             _LOGGER.info("%s temperature back at its old level (%+.2f °C): correction %.2f -> 0",
-                         self.mac, delta, self.temp_step)
-            self.temp_step = 0.0
-            repairs.clear(self.hass, "temp_step", self.mac)
+                         self.mac, delta, previous)
+            self._revoke_step(0.0)
             return
         if abs(new_step) > TEMP_STEP_MAX:
             _LOGGER.warning("%s temperature correction %.2f out of range, reset to 0",
                             self.mac, new_step)
-            self.temp_step = 0.0
-            repairs.clear(self.hass, "temp_step", self.mac)
+            self._revoke_step(0.0)
             return
-        _LOGGER.info("%s temperature step %+.2f °C confirmed after %d samples, correction %.2f -> %.2f",
-                     self.mac, delta, TEMP_STEP_CONFIRM, self.temp_step, new_step)
+        _LOGGER.info("%s temperature step %+.2f °C confirmed after %.0f s, correction %.2f -> %.2f",
+                     self.mac, delta, p["samples"][-1][0] - p["t"], previous, new_step)
         self.temp_step = new_step
+        self._active = {"base": p["base"], "delta": delta, "previous": previous,
+                        "since": p["samples"][-1][0], "back_since": None, "kept": False}
         repairs.raise_temp_step(
             self.hass, self.entry.entry_id, self.mac, self.display_name, self.device_id,
             before=p["base"], after=p["level"], correction=new_step, when=p["ts"],
         )
 
     @callback
+    def _watch_active_step(self, value: float, t: float) -> None:
+        """Revoke a correction once the device has recovered, or when it expires."""
+        a = self._active
+        if a is None:
+            return
+        if not a["kept"] and t - a["since"] >= TEMP_STEP_PROVISIONAL:
+            _LOGGER.warning("%s temperature correction %.2f not kept within %d h: expired",
+                            self.mac, self.temp_step, TEMP_STEP_PROVISIONAL // 3600)
+            self._revoke_step(a["previous"])
+            return
+        progress = (value - a["base"]) / a["delta"] if a["delta"] else 1.0
+        if (progress < TEMP_STEP_RELAX_RATIO and not a["kept"]
+                and t - a["since"] <= TEMP_STEP_MAX_HOLD and self._pending is None):
+            # Relaxing back after all: it was a transient. Undo the correction
+            # and hold the old level until the reading is back.
+            _LOGGER.info("%s temperature relaxes back towards %.2f °C: correction %.2f -> %.2f, "
+                         "holding the old level", self.mac, a["base"], self.temp_step,
+                         a["previous"])
+            base, peak = a["base"], a["base"] + a["delta"]
+            self._revoke_step(a["previous"])
+            self._pending = {"base": base, "level": peak, "peak": peak, "delta": a["delta"],
+                             "t": t, "count": 0, "misses": 0, "grow": 0, "relaxed": True,
+                             "samples": [], "recent": [], "ts": dt_util.now().timestamp()}
+            return
+        if progress > TEMP_STEP_RECOVER_RATIO:
+            a["back_since"] = None
+            return
+        if a["back_since"] is None:
+            a["back_since"] = t
+        elif t - a["back_since"] >= TEMP_STEP_RECOVER_TIME:
+            _LOGGER.info("%s raw temperature back near %.2f °C for %d min: correction %.2f -> %.2f",
+                         self.mac, a["base"], TEMP_STEP_RECOVER_TIME // 60, self.temp_step,
+                         a["previous"])
+            self._revoke_step(a["previous"])
+
+    @callback
+    def _revoke_step(self, value: float) -> None:
+        self._active = None
+        self.temp_step = round(value, 2)
+        if abs(self.temp_step) <= TEMP_STEP_ZERO_TOL:
+            self.temp_step = 0.0
+        self._pending = None
+        self._window.clear()  # the median would otherwise reject the corrected level
+        repairs.clear(self.hass, "temp_step", self.mac)
+
+    # --------------------------------------------------- reference history
+    @callback
+    def _record_ref(self, value: float, t: float) -> None:
+        if self._ref and t - self._ref[-1][0] < TEMP_REF_INTERVAL:
+            return
+        self._ref.append((t, round(value, 2)))
+        while self._ref and t - self._ref[0][0] > TEMP_REF_WINDOW:
+            self._ref.popleft()
+
+    def _was_stable_level(self, level: float) -> bool:
+        """True if *level* held (±TEMP_STEP_REVERT_TOL) for TEMP_REF_STABLE in the history.
+
+        The history holds corrected output levels and nothing while a candidate
+        is verified, so a confirmed step never shows up in it as a level change;
+        only a slow drift does.
+        """
+        run_start: float | None = None
+        last_t: float | None = None
+        for t, v in self._ref:
+            if abs(v - level) <= TEMP_STEP_REVERT_TOL and (
+                last_t is None or t - last_t <= 3 * TEMP_REF_INTERVAL
+            ):
+                run_start = t if run_start is None else run_start
+                if t - run_start >= TEMP_REF_STABLE:
+                    return True
+            else:
+                run_start = None
+            last_t = t
+        return False
+
+    # ------------------------------------------------ public / persistence
+    @callback
     def set_temp_step(self, value: float) -> None:
+        """Manual correction (number entity or repair reset): no expiry, no recovery watch."""
         self.temp_step = round(float(value), 2)
+        self._active = None
         self._pending = None
         self._lowpass = None  # restart smoothing at the corrected level
         self._window.clear()
         if not self.temp_step:
             repairs.clear(self.hass, "temp_step", self.mac)
         self._notify()
+
+    @callback
+    def keep_temp_step(self) -> None:
+        """'The old level is correct' in the repair: the correction no longer expires."""
+        if self._active is not None:
+            self._active["kept"] = True
+
+    def filter_state(self) -> dict[str, Any]:
+        """State that survives a restart (stored by the step-correction number)."""
+        return {"active": dict(self._active) if self._active else None,
+                "ref": [list(p) for p in self._ref]}
+
+    @callback
+    def restore_filter_state(self, state: dict[str, Any] | None) -> None:
+        if not isinstance(state, dict):
+            return
+        try:
+            self._ref = deque((float(t), float(v)) for t, v in state.get("ref") or [])
+            active = state.get("active")
+            if isinstance(active, dict) and self.temp_step:
+                self._active = {
+                    "base": float(active["base"]), "delta": float(active["delta"]),
+                    "previous": float(active.get("previous", 0.0)),
+                    "since": float(active["since"]), "back_since": None,
+                    "kept": bool(active.get("kept", False)),
+                }
+        except (KeyError, TypeError, ValueError):
+            _LOGGER.debug("%s stored temperature filter state ignored", self.mac)
 
     # ------------------------------------------------------------ diagnostics
     def diagnostics(self) -> dict[str, Any]:
@@ -606,6 +818,8 @@ class QingpingClient:
             "update_interval": self.update_interval,
             "temp_step": self.temp_step,
             "temp_step_pending": self._pending,
+            "temp_step_active": self._active,
+            "temp_ref_points": len(self._ref),
             "data": self.data,
             "sensor_flags": self.sensor_flags,
             "extra": self.extra,
