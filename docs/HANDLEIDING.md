@@ -294,16 +294,24 @@ correctie omschakelt, **springt** de temperatuur binnen seconden een graad of me
 
 1. ziet een sprong van **≥ 1,0 °C binnen 120 s** eerst als *kandidaat* en houdt de oude waarde vast:
    - terug op het oude niveau (binnen 0,4 °C) voordat hij bevestigd is: kortstondig, genegeerd, geen melding;
-   - blijft het nieuwe niveau 4 metingen staan (ongeveer 1 minuut): de sprong gaat in een *correctie*
-     (maximaal ±5 °C) en er komt een melding onder *Reparaties*. Bij een daling is de correctie positief
-     (er wordt bij opgeteld), bij een stijging negatief;
-   - springt het apparaat later terug naar het oude niveau: de correctie gaat naar 0 en de melding verdwijnt;
+   - zakt de waarde langzaam terug naar het oude niveau (onder 75 % van de sprong): een
+     zelfopwarmingseffect. Dat wordt **nooit gecorrigeerd**; het oude niveau blijft staan tot de meting
+     terug is (binnen 0,2 °C, of 10 minuten vlak binnen 0,4 °C), hooguit 2 uur;
+   - blijft het nieuwe niveau 2 minuten vlak (spreiding ≤ 0,2 °C, zakt niet terug): een echte sprong. Die
+     gaat in een *correctie* (maximaal ±5 °C) en er komt een melding onder *Reparaties*. Bij een daling is
+     de correctie positief (er wordt bij opgeteld), bij een stijging negatief;
+   - springt de waarde terug naar een niveau dat de laatste 6 uur minstens 15 minuten stabiel was (na een
+     langzame drift): het apparaat is hersteld, de sprong wordt niet gecorrigeerd;
+   - een correctie is **voorlopig**: ze verdwijnt als de meting binnen 2 uur terugzakt (het oude niveau
+     blijft dan staan), als de meting 10 minuten minstens halverwege terug is, en ze vervalt na 6 uur
+     tenzij je haar in de melding houdt. Correctie, status en de niveaugeschiedenis blijven bewaard na een
+     herstart;
 2. negeert uitschieters van meer dan 0,5 °C ten opzichte van de mediaan van de laatste 6 metingen;
 3. dempt licht (ongeveer 4 metingen).
 
-Was de waarde **na** de sprong eigenlijk de juiste? Open dan de melding onder Reparaties en vink
-*Het nieuwe niveau klopt: correctie op 0 zetten* aan, of zet de entiteit *Temperatuur-sprongcorrectie*
-op 0. De melding verdwijnt dan ook.
+De melding onder Reparaties vraagt welk niveau klopt: *Het oude niveau klopt: correctie houden*
+(vervalt dan niet meer) of *Het nieuwe niveau klopt: correctie op 0 zetten*. Je kunt de entiteit
+*Temperatuur-sprongcorrectie* ook zelf instellen; een handmatige waarde vervalt niet.
 
 Elke melding begint met een link naar de apparaatpagina en gebruikt de naam zoals die in Home
 Assistant staat (een naam die je het apparaat of de integratie gaf, anders de naam van de installatie).

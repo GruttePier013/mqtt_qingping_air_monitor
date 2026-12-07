@@ -231,10 +231,11 @@
       "title": "{name}: temperatuursprong gecorrigeerd",
       "fix_flow": {
         "step": {
-          "confirm": {
+          "init": {
             "title": "{name}: temperatuursprong gecorrigeerd",
-            "description": "[Klik hier voor de apparaatpagina van {name}]({device_url})\n\nOp {time} sprong de temperatuur tussen twee metingen van {before} °C naar {after} °C ({delta} °C) en bleef op dat niveau. Zo'n sprong is fysiek niet mogelijk, dus de integratie corrigeert hem: bij elke meting wordt nu **{correction} °C** opgeteld (een daling geeft een positieve correctie, een stijging een negatieve).\n\nKorte sprongen die terugkeren naar het oude niveau worden genegeerd, en deze melding verdwijnt vanzelf als het apparaat terugkeert naar het oude niveau.\n\n**Verstuur** om de correctie te houden. Vink het vakje aan als het nieuwe niveau het juiste is; de correctie wordt dan 0.",
-            "data": {
+            "description": "[Klik hier voor de apparaatpagina van {name}]({device_url})\n\nOp {time} sprong de temperatuur tussen twee metingen van {before} °C naar {after} °C ({delta} °C) en bleef daarna twee minuten vlak op het nieuwe niveau. Zo'n sprong is fysiek niet mogelijk, dus de integratie corrigeert hem: bij elke meting wordt nu **{correction} °C** opgeteld (een daling geeft een positieve correctie, een stijging een negatieve).\n\nDe correctie is voorlopig. Ze verdwijnt vanzelf als het apparaat terugkeert naar het oude niveau (ook geleidelijk), en vervalt na 6 uur tenzij je haar hier houdt. Sprongen die terugkeren of langzaam terugzakken naar het oude niveau (een bekend zelfopwarmingseffect) worden nooit gecorrigeerd: het oude niveau wordt vastgehouden tot de meting terug is.",
+            "menu_options": {
+              "keep": "Het oude niveau klopt: correctie houden",
               "reset": "Het nieuwe niveau klopt: correctie op 0 zetten"
             }
           }

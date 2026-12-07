@@ -47,7 +47,20 @@ REPORT_TYPES = {
 TEMP_STEP_THRESHOLD = 1.0       # °C between consecutive samples = step candidate
 TEMP_STEP_MAX_GAP = 120         # s (device clock); larger gaps may hold a real change
 TEMP_STEP_MAX = 5.0             # °C; larger accumulated correction -> reset
-TEMP_STEP_CONFIRM = 4           # samples the new level must hold before it is corrected
+TEMP_STEP_CONFIRM = 4           # minimum samples at the new level before it is corrected
+TEMP_STEP_CONFIRM_TIME = 120    # s the new level must stay flat before it is corrected
+TEMP_STEP_FLAT_TOL = 0.2        # °C; max spread of the new level during TEMP_STEP_CONFIRM_TIME
+TEMP_STEP_TREND_TOL = 0.05      # °C drift back towards the old level allowed in that window
+TEMP_STEP_RELAX_RATIO = 0.75    # back below this fraction of the jump = relaxing transient
+TEMP_STEP_RELEASE_TIME = 600    # s a relaxed transient must be flat near the old level
+TEMP_STEP_GROW_RATIO = 1.25     # beyond this fraction of the jump (twice) = jump continues
+TEMP_STEP_MAX_HOLD = 2 * 3600   # s a relaxing transient may hold the old level
+TEMP_STEP_RECOVER_RATIO = 0.5   # raw back below this fraction of the step = recovering
+TEMP_STEP_RECOVER_TIME = 600    # s recovering before a correction is revoked
+TEMP_STEP_PROVISIONAL = 6 * 3600  # s before a correction not kept in the repair expires
+TEMP_REF_INTERVAL = 60          # s between reference history points
+TEMP_REF_WINDOW = 6 * 3600      # s of reference history
+TEMP_REF_STABLE = 15 * 60       # s a level must hold to count as an earlier stable level
 TEMP_STEP_REVERT_TOL = 0.4      # °C; back within this of the old level = transient, ignored
 TEMP_STEP_MAX_MISSES = 2        # consecutive samples off both levels -> candidate dropped
 TEMP_STEP_ZERO_TOL = 0.3        # °C; a correction this close to 0 counts as "recovered"

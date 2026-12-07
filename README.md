@@ -328,16 +328,25 @@ which is physically impossible in a room. The filter has three layers:
 1. **Step correction**: a change of ≥ 1.0 °C between two samples less than 120 s apart (device clock)
    is a *candidate*. While it is verified the output stays at the old level.
    - Back at the old level (within 0.4 °C) before it is confirmed: a transient, ignored. No repair.
-   - The new level holds for 4 samples (about 1 min at 15 s): the jump is absorbed into a *correction*
-     (max ±5 °C) and a repair issue is raised. A drop gives a positive correction, a rise a negative one.
-   - Later the device jumps back to its old level: the correction returns to 0 and the repair disappears.
+   - Relaxing back towards the old level (below 75 % of the jump): a self-heating transient. It is
+     **never corrected**; the old level is held until the reading is back (within 0.2 °C, or flat within
+     0.4 °C for 10 min), at most 2 h, then the raw value is released uncorrected.
+   - Flat at the new level for 2 min (spread ≤ 0.2 °C, no drift back): a real step. It is absorbed into a
+     *correction* (max ±5 °C) and a repair issue is raised. A drop gives a positive correction, a rise a
+     negative one.
+   - A jump back to a level that was stable for ≥ 15 min in the last 6 h (after a slow drift): the device
+     recovered, so the jump is not corrected.
+   - A correction is **provisional**. It is removed when the raw value relaxes back within 2 h (the old
+     level is then held as above), when it is back at least halfway to the old level for 10 min, and it
+     expires after 6 h unless you keep it in the repair. The correction, its state and the 6 h level
+     history survive a restart.
    - Duplicate or out-of-order samples (e.g. history after realtime) are not compared.
 2. **Outlier removal**: a sample more than 0.5 °C away from the median of the last 6 samples is dropped.
 3. **Low-pass** with a time constant of about 4 samples.
 
-The **Temperature unfiltered** sensor (disabled by default) always shows the raw value. If the level
-*after* a jump was actually the correct one, use the repair's fix flow (or the *Temperature step
-correction* number) to reset the correction to 0.
+The **Temperature unfiltered** sensor (disabled by default) always shows the raw value. The repair asks
+which level is right: *the old level is correct* keeps the correction (no expiry), *the new level is
+correct* sets it to 0. The *Temperature step correction* number can also be set by hand (no expiry).
 
 ## Repairs
 
@@ -345,7 +354,7 @@ correction* number) to reset the correction to 0.
 |---|---|---|
 | **Offline** | No message for > 5 min (also for a device that was never seen) | automatically on the next message |
 | **Sensor fault** | A sensor reports a non-zero status | automatically when all report OK |
-| **Temperature step corrected** | A jump held for 4 samples and was corrected | automatically when the device returns to its old level; or acknowledge / reset the correction |
+| **Temperature step corrected** | A jump stayed flat for 2 min and was corrected | automatically when the device returns (also gradually) or after 6 h; or choose keep / reset |
 
 Every issue starts with a link to the device page, and uses the device name as shown in Home Assistant
 (a name you gave the device or the integration entry, otherwise the name from setup).

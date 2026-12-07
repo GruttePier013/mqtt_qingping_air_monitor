@@ -113,50 +113,68 @@ def _corr(hass):
     return float(hass.states.get("number.beef_temperature_step_correction").state)
 
 
+FLAT = 12  # samples of 15 s: more than TEMP_STEP_CONFIRM_TIME (120 s) at the new level
+
+
+def _issue(hass):
+    return ir.async_get(hass).async_get_issue(DOMAIN, f"temp_step_{MAC}")
+
+
+async def _step(hass, before=20.0, after=18.0, start=None):
+    """A real step: flat at *after* long enough to be confirmed."""
+    return await _feed(hass, [before, before] + [after] * FLAT, start=start)
+
+
 async def test_temperature_drop_confirmed_positive_correction(hass, mqtt_mock, setup):
     # drop of ~2 °C that stays, with one spike while it is being verified
-    await _feed(hass, [20.0, 20.02, 20.04, 18.06, 18.08, 21.0, 18.10, 18.12])
+    await _feed(hass, [20.0, 20.02, 20.04, 18.06, 18.08, 21.0] + [18.1, 18.12] * 6)
     assert 19.9 < _temp(hass) < 20.3, _temp(hass)
-    assert _corr(hass) == pytest.approx(1.98, abs=0.01)  # drop -> positive correction
-    issue = ir.async_get(hass).async_get_issue(DOMAIN, f"temp_step_{MAC}")
-    assert issue is not None
+    assert _corr(hass) == pytest.approx(1.93, abs=0.03)  # drop -> positive correction
+    issue = _issue(hass)
+    assert issue is not None and issue.is_fixable
     ph = issue.translation_placeholders
     assert ph["name"] == "beeF"
-    assert ph["before"] == "20.04" and ph["after"] == "18.06"
-    assert ph["delta"] == "-1.98" and ph["correction"] == "+1.98"
+    assert ph["before"] == "20.04" and ph["after"] == "18.10"
+    assert ph["delta"] == "-1.94" and ph["correction"] == "+1.94"
     assert ph["device_url"].startswith("/config/devices/device/")
 
 
 async def test_temperature_rise_confirmed_negative_correction(hass, mqtt_mock, setup):
-    await _feed(hass, [20.0, 20.0, 21.5, 21.5, 21.52, 21.5])
-    assert _corr(hass) == pytest.approx(-1.5)
+    await _feed(hass, [20.0, 20.0] + [21.5, 21.52] * 6)
+    assert _corr(hass) == pytest.approx(-1.5, abs=0.02)
     assert 19.8 < _temp(hass) < 20.2
+
+
+async def test_step_not_confirmed_before_two_minutes(hass, mqtt_mock, setup):
+    await _feed(hass, [20.0, 20.0, 18.0, 18.0, 18.0, 18.0, 18.0])  # 75 s at the new level
+    assert _corr(hass) == 0 and _issue(hass) is None
+    assert 19.8 < _temp(hass) < 20.2  # old level held while verifying
 
 
 async def test_short_dip_that_returns_is_ignored(hass, mqtt_mock, setup):
     # dip for 2-3 updates, then back: no correction, no repair
     await _feed(hass, [20.0, 20.0, 18.5, 18.5, 18.52, 20.02, 20.0, 20.0, 20.01])
     assert _corr(hass) == 0
-    assert ir.async_get(hass).async_get_issue(DOMAIN, f"temp_step_{MAC}") is None
+    assert _issue(hass) is None
     assert 19.8 < _temp(hass) < 20.2
 
 
 async def test_device_recovers_correction_and_repair_cleared(hass, mqtt_mock, setup):
-    ts = await _feed(hass, [20.0, 20.0, 18.0, 18.0, 18.0, 18.0, 18.0])
+    ts = await _step(hass)
     assert _corr(hass) == pytest.approx(2.0)
-    assert ir.async_get(hass).async_get_issue(DOMAIN, f"temp_step_{MAC}") is not None
-    await _feed(hass, [20.05, 20.05, 20.05, 20.05, 20.05], start=ts)
+    assert _issue(hass) is not None
+    await _feed(hass, [20.05] * FLAT, start=ts)
     assert _corr(hass) == 0
-    assert ir.async_get(hass).async_get_issue(DOMAIN, f"temp_step_{MAC}") is None
+    assert _issue(hass) is None
     assert 19.8 < _temp(hass) < 20.3
 
 
 async def test_setting_correction_to_zero_clears_repair(hass, mqtt_mock, setup):
-    await _feed(hass, [20.0, 20.0, 18.0, 18.0, 18.0, 18.0])
-    assert ir.async_get(hass).async_get_issue(DOMAIN, f"temp_step_{MAC}") is not None
+    await _step(hass)
+    assert _issue(hass) is not None
     await hass.services.async_call("number", "set_value", {
         "entity_id": "number.beef_temperature_step_correction", "value": 0}, blocking=True)
-    assert ir.async_get(hass).async_get_issue(DOMAIN, f"temp_step_{MAC}") is None
+    assert _issue(hass) is None
 
 
 async def test_out_of_order_sample_does_not_trigger_step(hass, mqtt_mock, setup):
@@ -174,10 +192,144 @@ async def test_repair_uses_name_given_by_user(hass, mqtt_mock, setup):
     registry = dr.async_get(hass)
     device = next(d for d in registry.devices.values() if (DOMAIN, MAC) in d.identifiers)
     registry.async_update_device(device.id, name_by_user="Woonkamer")
-    await _feed(hass, [20.0, 20.0, 18.0, 18.0, 18.0, 18.0])
-    issue = ir.async_get(hass).async_get_issue(DOMAIN, f"temp_step_{MAC}")
+    await _step(hass)
+    issue = _issue(hass)
     assert issue.translation_placeholders["name"] == "Woonkamer"
     assert issue.translation_placeholders["device_url"] == f"/config/devices/device/{device.id}"
+
+
+# --- relaxing transients (night of 2026-12-07, ET kantoor A29F) -------------------
+# The raw reading jumped ~+4 °C and relaxed back over ~1.5 h while a reference
+# thermometer in the same room stayed at 18.4-18.7 °C. 2.4.1 confirmed the jump
+# after a few samples (correction -3.98) and showed ~14.5 °C until it was reset.
+
+def _relaxing(base, jump, tau_min, minutes, rise_samples=1, step=10):
+    import math
+    out = [base + (0.01 if i % 2 else 0.0) for i in range(30)]
+    for i in range(1, rise_samples):
+        out.append(base + jump * i / rise_samples)
+    for i in range(int(minutes * 60 / step)):
+        noise = 0.01 if i % 3 == 0 else 0.0
+        out.append(round(base - 0.05 + (jump + 0.05) * math.exp(-i * step / 60 / tau_min) + noise, 2))
+    return out
+
+
+async def _feed_tracking(hass, seq, step=10, start=None):
+    now = start or int(dt_util.utcnow().timestamp())
+    lo, hi = 1e9, -1e9
+    for i, v in enumerate(seq):
+        async_fire_mqtt_message(hass, UP, rt(now + i * step, temp=v))
+        await hass.async_block_till_done()
+        lo, hi = min(lo, _temp(hass)), max(hi, _temp(hass))
+    return now + len(seq) * step, lo, hi
+
+
+@pytest.mark.parametrize(("tau", "rise"), [(25, 1), (60, 1), (25, 2)],
+                         ids=["incident", "slow-relax", "two-sample-rise"])
+async def test_relaxing_transient_is_held_not_corrected(hass, mqtt_mock, setup, tau, rise):
+    minutes = 150 if tau == 25 else 119
+    _, lo, hi = await _feed_tracking(hass, _relaxing(18.5, 3.98, tau, minutes, rise))
+    assert _corr(hass) == 0
+    assert _issue(hass) is None
+    assert 18.2 < lo and hi < 18.8, (lo, hi)  # old level held during the whole transient
+
+
+async def test_relaxing_transient_released_after_max_hold(hass, mqtt_mock, setup):
+    # never comes back (stays 2 °C above): released uncorrected after 2 h, no repair
+    seq = [18.5] * 30 + [22.5] * 3 + [21.0, 20.5] + [20.5] * (2 * 360 + 30)
+    await _feed_tracking(hass, seq)
+    assert _corr(hass) == 0 and _issue(hass) is None
+    assert _temp(hass) == pytest.approx(20.5, abs=0.1)
+
+
+async def test_jump_back_to_earlier_stable_level_not_corrected(hass, mqtt_mock, setup):
+    # stable 30 min, slow drift down 4 °C (never 1 °C per sample), stable, then a jump back
+    seq = [18.5] * 120
+    seq += [round(18.5 - 4.0 * i / 240, 2) for i in range(1, 241)]
+    seq += [14.5] * 120 + [18.45] * 2 * FLAT
+    ts, _, _ = await _feed_tracking(hass, seq, step=15)
+    assert _corr(hass) == 0
+    assert _issue(hass) is None
+    assert _temp(hass) == pytest.approx(18.45, abs=0.1)
+
+
+async def test_gradual_recovery_revokes_correction(hass, mqtt_mock, setup):
+    ts = await _step(hass)
+    assert _corr(hass) == pytest.approx(2.0)
+    # back to the old level in small steps, then 11 min there
+    seq = [round(18.0 + 2.0 * i / 20, 2) for i in range(1, 21)] + [20.0] * 44
+    await _feed(hass, seq, start=ts)
+    assert _corr(hass) == 0
+    assert _issue(hass) is None
+    assert _temp(hass) == pytest.approx(20.0, abs=0.2)
+
+
+async def _run_fix_flow(hass, choice):
+    from custom_components.qingping_cgdn1 import repairs
+    issue = _issue(hass)
+    flow = await repairs.async_create_fix_flow(hass, issue.issue_id, issue.data)
+    flow.hass, flow.handler, flow.flow_id = hass, DOMAIN, "test"
+    result = await flow.async_step_init()
+    assert result["type"] == FlowResultType.MENU
+    assert result["menu_options"] == ["keep", "reset"]
+    result = await getattr(flow, f"async_step_{choice}")()
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+
+
+async def test_provisional_correction_expires(hass, mqtt_mock, setup):
+    ts = await _step(hass, start=int(dt_util.utcnow().timestamp()))
+    assert _corr(hass) == pytest.approx(2.0)
+    ts = await _feed(hass, [18.0] * 350, start=ts, step=60)  # < 6 h
+    assert _corr(hass) == pytest.approx(2.0)
+    await _feed(hass, [18.0] * 15, start=ts, step=60)  # past 6 h
+    assert _corr(hass) == 0
+    assert _issue(hass) is None
+
+
+async def test_kept_correction_does_not_expire(hass, mqtt_mock, setup):
+    ts = await _step(hass)
+    await _run_fix_flow(hass, "keep")
+    await _feed(hass, [18.0] * 400, start=ts, step=60)
+    assert _corr(hass) == pytest.approx(2.0)
+    assert 19.8 < _temp(hass) < 20.2
+
+
+async def test_repair_reset_sets_correction_to_zero(hass, mqtt_mock, setup):
+    ts = await _step(hass)
+    await _run_fix_flow(hass, "reset")
+    assert _corr(hass) == 0
+    assert _issue(hass) is None
+    await _feed(hass, [18.0] * 3, start=ts)
+    assert _temp(hass) == pytest.approx(18.0, abs=0.05)
+
+
+async def test_filter_state_survives_restart(hass, mqtt_mock):
+    from homeassistant.core import State
+    from pytest_homeassistant_custom_component.common import mock_restore_cache_with_extra_data
+    now = int(dt_util.utcnow().timestamp())
+    stored = {"native_max_value": 5, "native_min_value": -5, "native_step": 0.01,
+              "native_unit_of_measurement": "°C", "native_value": 2.0,
+              "filter_state": {"active": {"base": 20.0, "delta": -2.0, "previous": 0.0,
+                                          "since": now - 6 * 3600 + 300, "kept": False},
+                               "ref": [[now - 600, 20.0], [now - 540, 20.0]]}}
+    mock_restore_cache_with_extra_data(hass, [(
+        State("number.beef_temperature_step_correction", "2.0"), stored)])
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=MAC, title="beeF",
+                            data={"mac": MAC, "name": "beeF", "update_interval": 15})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    client = entry.runtime_data
+    assert client.temp_step == 2.0
+    assert client._active["base"] == 20.0 and len(client._ref) == 2
+    entity = hass.data["entity_components"]["number"].get_entity(
+        "number.beef_temperature_step_correction")
+    assert entity.extra_restore_state_data.as_dict()["filter_state"]["active"]["delta"] == -2.0
+    ts = await _feed(hass, [18.0] * 4, start=now, step=60)
+    assert _corr(hass) == 2.0  # not yet 6 h
+    await _feed(hass, [18.0] * 4, start=ts, step=60)
+    assert _corr(hass) == 0  # expired: the provisional state was restored
 
 
 async def test_fahrenheit_converted(hass, mqtt_mock, setup):

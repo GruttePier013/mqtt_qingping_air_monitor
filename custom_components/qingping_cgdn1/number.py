@@ -3,7 +3,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from homeassistant.components.number import NumberEntity, NumberMode, RestoreNumber
+from typing import Any
+
+from homeassistant.components.number import (
+    NumberEntity,
+    NumberExtraStoredData,
+    NumberMode,
+    RestoreNumber,
+)
 from homeassistant.const import (
     PERCENTAGE,
     UnitOfTemperature,
@@ -12,6 +19,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import ExtraStoredData
 from homeassistant.util import slugify
 
 from .client import QingpingClient
@@ -110,6 +118,17 @@ class QingpingUpdateInterval(QingpingEntity, NumberEntity):
         await self.client.async_set_update_interval(int(value))
 
 
+@dataclass
+class TempStepStoredData(ExtraStoredData):
+    """Number data plus the temperature filter state (survives a restart)."""
+
+    number: NumberExtraStoredData
+    filter_state: dict[str, Any]
+
+    def as_dict(self) -> dict[str, Any]:
+        return {**self.number.as_dict(), "filter_state": self.filter_state}
+
+
 class QingpingTempStepCorrection(QingpingEntity, RestoreNumber):
     """Correction learned from temperature step artefacts (HA-side only).
 
@@ -132,6 +151,13 @@ class QingpingTempStepCorrection(QingpingEntity, RestoreNumber):
         last = await self.async_get_last_number_data()
         if last is not None and last.native_value is not None and not self.client.temp_step:
             self.client.set_temp_step(last.native_value)
+        extra = await self.async_get_last_extra_data()
+        if extra is not None:
+            self.client.restore_filter_state(extra.as_dict().get("filter_state"))
+
+    @property
+    def extra_restore_state_data(self) -> TempStepStoredData:
+        return TempStepStoredData(super().extra_restore_state_data, self.client.filter_state())
 
     @property
     def native_value(self) -> float:

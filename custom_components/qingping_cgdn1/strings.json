@@ -231,10 +231,11 @@
       "title": "{name}: temperature step corrected",
       "fix_flow": {
         "step": {
-          "confirm": {
+          "init": {
             "title": "{name}: temperature step corrected",
-            "description": "[Click here for the device page of {name}]({device_url})\n\nOn {time} the temperature jumped from {before} °C to {after} °C ({delta} °C) between two readings and stayed at the new level. A jump like that is not physically possible, so the integration corrects it: **{correction} °C** is now added to every reading (a drop gives a positive correction, a rise a negative one).\n\nShort jumps that return to the old level are ignored, and this message disappears by itself if the device returns to its old level.\n\n**Submit** to keep the correction. Tick the box if the new level is the right one; the correction is then set to 0.",
-            "data": {
+            "description": "[Click here for the device page of {name}]({device_url})\n\nOn {time} the temperature jumped from {before} °C to {after} °C ({delta} °C) between two readings and then stayed flat at the new level for two minutes. A jump like that is not physically possible, so the integration corrects it: **{correction} °C** is now added to every reading (a drop gives a positive correction, a rise a negative one).\n\nThe correction is provisional. It is removed by itself when the device returns to its old level (also gradually), and it expires after 6 hours unless you keep it here. Jumps that return or slowly relax back to the old level (a known self-heating artefact) are never corrected: the old level is held until the reading is back.",
+            "menu_options": {
+              "keep": "The old level is correct: keep the correction",
               "reset": "The new level is correct: set the correction to 0"
             }
           }

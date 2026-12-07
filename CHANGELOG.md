@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.4.2
+### Temperature step filter
+- **Fix:** a jump that relaxes back to the old level (a self-heating/compensation artefact) was confirmed after 4 samples and then kept as a correction. On one night a +3.98 °C jump that relaxed back over ~1.5 h left the temperature ~4 °C too low for almost six hours, while a reference thermometer in the same room did not move. Such transients are now held at the old level until the reading is back, and never corrected. Replaying that night: output stays between 18.3 and 18.8 °C, no correction, no repair.
+- A step is only confirmed when the new level stays **flat for 2 minutes** (spread ≤ 0.2 °C, no drift back towards the old level), instead of after 4 samples.
+- A jump back to a level that was stable for ≥ 15 min in the last 6 h (after a slow drift) is a recovery and is not corrected.
+- Corrections are **provisional**: removed when the reading relaxes back within 2 h or is back at least halfway for 10 min, and they expire after 6 h unless kept in the repair.
+- A jump that continues over two samples is followed (the larger level counts), instead of being dropped as unstable.
+- The correction state and a 6 h level history are restored after a restart.
+### Repairs
+- The temperature step repair asks which level is right: **the old level is correct** (keep the correction, no expiry) or **the new level is correct** (correction to 0).
+
 ## 2.4.1
 ### Releases
 - One-click **Make release** workflow: runs the tests, takes the version from `manifest.json` and the text from this changelog, creates tag `v<version>` with `qingping_cgdn1.zip` (for HACS), its `.sha256` and `QingpingProvision.exe` attached. *Release assets* adds the ZIP and checksum to a release published by hand.
