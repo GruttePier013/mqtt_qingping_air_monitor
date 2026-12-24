@@ -114,6 +114,12 @@ uit in `config/custom_components/qingping_cgdn1/` en herstart Home Assistant.
 
 ## 5. Het apparaat naar je broker laten wijzen
 
+> **Zit de monitor al op deze broker**, bijvoorbeeld na een migratie naar een nieuwe Home Assistant? Dan kun
+> je deze stap overslaan en is de koppelmodus niet nodig. Is hij via Bluetooth ontdekt, kies dan *Zit al op
+> mijn wifi en MQTT-broker: alleen toevoegen* en vul een naam in. Ga anders naar
+> [stap 7](#7-het-apparaat-toevoegen). Dit werkt zolang het broker-adres, de MQTT-gebruiker en het
+> -wachtwoord van de monitor en de topics `qingping/<MAC>/…` hetzelfde zijn gebleven.
+
 De monitor moet één keer je wifi-netwerk en broker leren. Voor beide manieren staat de monitor in
 **koppelmodus**: houd de **balk bovenop ongeveer 8 seconden** ingedrukt tot het grote wifi-icoon verschijnt.
 
@@ -129,7 +135,9 @@ Nodig: Bluetooth in Home Assistant bij de monitor, dus een Bluetooth-adapter of 
 Bluetooth-proxy met actieve verbindingen** (`bluetooth_proxy: active: true`).
 
 1. Installeer eerst de integratie ([stap 4](#4-de-integratie-installeren)) en zet de monitor in koppelmodus.
-2. Onder Instellingen → Apparaten & diensten verschijnt **"Ontdekt: Qingping …"** → *Instellen via Bluetooth*.
+2. Onder Instellingen → Apparaten & diensten verschijnt **"Ontdekt: Qingping …"** → *Toevoegen* →
+   *Nieuw, gereset, of andere wifi of broker: instellen via Bluetooth*. De monitor wordt ook buiten de
+   koppelmodus ontdekt, maar instellen lukt alleen zolang het grote wifi-icoon zichtbaar is.
 3. Vul in:
    | Veld | Waarde |
    |---|---|
@@ -146,6 +154,8 @@ Bluetooth-proxy met actieve verbindingen** (`bluetooth_proxy: active: true`).
 
 **Lukt het niet?** Bij "monitor niet bereikbaar" staat er geen verbindbare Bluetooth-adapter of
 proxy dicht genoeg bij, of de monitor staat niet meer in koppelmodus (die vervalt na een tijdje).
+Bij "monitor niet gehoord op MQTT" (al ingestelde monitor) wijst hij naar een ander broker-adres, of
+bestaat zijn MQTT-gebruiker, wachtwoord of ACL niet meer op deze broker.
 Bij "nog geen bericht" kloppen meestal het wifi-wachtwoord, het IP of de ACL niet.
 
 #### Variant 2: vanaf een pc (Windows-app of commandoregel)
