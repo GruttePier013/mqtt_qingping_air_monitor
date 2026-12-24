@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.5.0
+### Bluetooth discovery
+- **New: add a monitor that is already set up, without pairing mode.** A monitor found over Bluetooth now first asks whether it is already on your Wi-Fi and MQTT broker (for example after moving to a new Home Assistant instance). If so, you only enter a name: nothing is written over Bluetooth. Home Assistant asks the monitor for a report over MQTT and adds it as soon as it is heard. If nothing arrives you can listen again, set it up over Bluetooth, or add it anyway.
+- **Fix:** the setup text claimed that the monitor *was* in pairing mode. Discovery only means that it is in Bluetooth range; the text now tells you to put it in pairing mode first.
+- **Fix:** a pending Bluetooth discovery blocked adding the same monitor by hand (*Setup is already in progress*).
+- Retained MQTT messages no longer count as a sign of life during setup.
+
 ## 2.4.2
 ### Temperature step filter
 - **Fix:** a jump that relaxes back to the old level (a self-heating/compensation artefact) was confirmed after 4 samples and then kept as a correction. On one night a +3.98 °C jump that relaxed back over ~1.5 h left the temperature ~4 °C too low for almost six hours, while a reference thermometer in the same room did not move. Such transients are now held at the old level until the reading is back, and never corrected. Replaying that night: output stays between 18.3 and 18.8 °C, no correction, no repair.

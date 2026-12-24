@@ -25,9 +25,33 @@
           "name": "Naam"
         }
       },
+      "bt_menu": {
+        "title": "Qingping Air Monitor Lite gevonden via Bluetooth",
+        "description": "Er is een Qingping Air Monitor Lite binnen Bluetooth-bereik ({ble_address}, wifi-MAC {mac}).\n\nPubliceert deze monitor al naar de MQTT-broker die Home Assistant gebruikt (`{broker}`), bijvoorbeeld omdat je naar een nieuwe Home Assistant bent gemigreerd? Dan hoef je hem alleen toe te voegen. Stel hem anders in via Bluetooth.",
+        "menu_options": {
+          "bt_existing": "Zit al op mijn wifi en MQTT-broker: alleen toevoegen",
+          "bt_setup": "Nieuw, gereset, of andere wifi of broker: instellen via Bluetooth"
+        }
+      },
+      "bt_existing": {
+        "title": "Al ingestelde monitor toevoegen",
+        "description": "De monitor houdt zijn wifi- en MQTT-instellingen: er wordt niets via Bluetooth geschreven en de **koppelmodus is niet nodig**.\n\nNa het versturen controleert Home Assistant of de monitor te horen is op `{topic}` op broker `{broker}`, en voegt hem toe.",
+        "data": {
+          "name": "Naam"
+        }
+      },
+      "bt_not_heard": {
+        "title": "Monitor niet gehoord op MQTT",
+        "description": "Binnen {seconds} seconden kwam er niets binnen op `{topic}` op broker `{broker}`.\n\nControleer of de monitor aanstaat en wifi heeft, of hij op dit broker-adres is ingesteld, of zijn MQTT-gebruiker en -wachtwoord nog bestaan op de broker, en de ACL (monitor: schrijven `qingping/+/up`, lezen `qingping/+/down`; Home Assistant: lezen en schrijven `qingping/#`).\n\nIs het broker-adres, het MQTT-wachtwoord of het topic nu anders, stel de monitor dan opnieuw in via Bluetooth.",
+        "menu_options": {
+          "bt_listen": "Opnieuw luisteren",
+          "bt_setup": "Opnieuw instellen via Bluetooth (koppelmodus nodig)",
+          "bt_finish": "Toch toevoegen"
+        }
+      },
       "bt_setup": {
         "title": "Instellen via Bluetooth",
-        "description": "Er is via Bluetooth een Qingping Air Monitor Lite in koppelmodus gevonden ({ble_address}, wifi-MAC {mac}).\n\nVul het wifi-netwerk in waarmee hij moet verbinden en je MQTT-broker. Gebruik het **LAN-IP-adres** van de broker en een aparte MQTT-gebruiker voor de monitors. De gegevens gaan alleen via Bluetooth naar het apparaat: er komt geen Qingping-account of cloud aan te pas, en de wachtwoorden worden niet in Home Assistant opgeslagen.\n\nZorg dat de monitor nog het grote wifi-icoon toont (houd anders de balk bovenop ~8 s ingedrukt).",
+        "description": "**Zet de monitor eerst in koppelmodus:** houd de balk bovenop ongeveer 8 seconden ingedrukt tot het grote wifi-icoon verschijnt. Dat gaat niet vanzelf, en de koppelmodus vervalt na een paar minuten. Het gaat om de monitor op {ble_address}, wifi-MAC {mac}.\n\nVul daarna het wifi-netwerk in waarmee hij moet verbinden en je MQTT-broker. Gebruik het **LAN-IP-adres** van de broker en een aparte MQTT-gebruiker voor de monitors. De gegevens gaan alleen via Bluetooth naar het apparaat: er komt geen Qingping-account of cloud aan te pas, en de wachtwoorden worden niet in Home Assistant opgeslagen.\n\nVerstuur pas als de monitor het grote wifi-icoon toont.",
         "data": {
           "name": "Naam",
           "wifi_ssid": "Wifi-netwerk (SSID, 2,4 GHz)",
@@ -55,7 +79,8 @@
     },
     "progress": {
       "writing": "Wifi- en MQTT-instellingen via Bluetooth naar de monitor schrijven…",
-      "waiting": "Wachten tot de monitor met wifi verbindt en publiceert op {topic} (max. 2 minuten)…"
+      "waiting": "Wachten tot de monitor met wifi verbindt en publiceert op {topic} (max. 2 minuten)…",
+      "listening": "Luisteren naar de monitor op {topic} (meestal een paar seconden, max. 90 seconden)…"
     }
   },
   "entity": {

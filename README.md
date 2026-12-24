@@ -171,6 +171,12 @@ unzip it into `<config>/custom_components/qingping_cgdn1/` and restart Home Assi
 
 ## Step 3: Point the monitor at your broker
 
+> [!TIP]
+> **Already on this broker**, for example after moving to a new Home Assistant instance? Skip this step, no
+> pairing mode needed. If the monitor is discovered over Bluetooth, choose *Already on my Wi-Fi and MQTT
+> broker: just add it* and enter a name. Otherwise, go to [step 4](#step-4-add-the-device). This works as
+> long as the broker address, the monitor's MQTT user and password, and the `qingping/<MAC>/…` topics are unchanged.
+
 The monitor has to learn your Wi-Fi network and broker once. Both ways below need the monitor in
 **pairing mode**: hold the top bar about 8 s until the large Wi-Fi icon appears.
 
@@ -182,8 +188,10 @@ account, no app and no internet**; your Wi-Fi and broker passwords never leave y
 **From Home Assistant** (easiest, needs a Bluetooth adapter or an ESPHome Bluetooth proxy with active
 connections near the monitor):
 
-1. Put the monitor in pairing mode.
-2. *Settings → Devices & services → Discovered → Qingping …* → **Set up over Bluetooth**.
+1. Put the monitor in pairing mode. It is also discovered outside pairing mode, but can only be written to
+   while the large Wi-Fi icon shows.
+2. *Settings → Devices & services → Discovered → Qingping …* → *Add* → **New, reset, or other Wi-Fi or
+   broker: set up over Bluetooth**.
 3. Enter the Wi-Fi network, and the broker **LAN IP**, port and the monitor's MQTT user from step 1
    (the host is prefilled from your MQTT integration).
 4. The integration writes the settings over BLE, waits until the monitor publishes on
@@ -413,6 +421,7 @@ the code on the device.
 | Symptom | Check |
 |---|---|
 | Monitor not found over Bluetooth | Is it in pairing mode (large Wi-Fi icon)? Pairing mode ends after a few minutes. For an ESPHome proxy, *active connections* must be on. |
+| *Monitor not heard on MQTT* when adding a monitor that was already set up | It is set to another broker address, or its MQTT user, password or ACL no longer exists on this broker. Restore those, or set it up again over Bluetooth. |
 | Nothing under *Discovered* after setup | Listen to `qingping/#` in the MQTT settings. No messages means the broker address, user or ACL is wrong, or the device has no Wi-Fi (2.4 GHz only). The Mosquitto log shows `not authorised` for a wrong user or password. |
 | Messages arrive but entities stay *unavailable* | The device waits for the type-11 answer. Check that the HA MQTT user may **write** `qingping/+/down`. |
 | Updates only every 15 min | The realtime request is not arriving: same ACL check. The *Status* shows `online` instead of `realtime`; see its `report_type` attribute and the debug log. |
