@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.6.0
+### Bluetooth discovery
+- The first step now offers the two cases that need Bluetooth:
+  - **Already on my Wi-Fi: push new MQTT settings.** For a monitor that is still set to an old broker. Asks only for the broker details and leaves the Wi-Fi settings alone. It is first tried without pairing mode; if the monitor refuses, put it in pairing mode and write again without retyping.
+  - **Reset Wi-Fi and MQTT settings all together**, in pairing mode, as before.
+- A monitor that already publishes on this broker no longer needs a choice (this replaces *just add it* from 2.5.0): its Bluetooth discovery is replaced by the MQTT discovery, which only asks for a name.
+- Discovered monitors are listed as *QingPing (MQTT) 29F2*, because MQTT is the connection they will use. The suggested device name stays *Qingping 29F2*.
+- If nothing arrives after writing, you can write the same settings again, change them, reset everything, or add the monitor anyway.
+
 ## 2.5.0
 ### Bluetooth discovery
 - **New: add a monitor that is already set up, without pairing mode.** A monitor found over Bluetooth now first asks whether it is already on your Wi-Fi and MQTT broker (for example after moving to a new Home Assistant instance). If so, you only enter a name: nothing is written over Bluetooth. Home Assistant asks the monitor for a report over MQTT and adds it as soon as it is heard. If nothing arrives you can listen again, set it up over Bluetooth, or add it anyway.

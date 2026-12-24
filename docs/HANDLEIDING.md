@@ -114,13 +114,12 @@ uit in `config/custom_components/qingping_cgdn1/` en herstart Home Assistant.
 
 ## 5. Het apparaat naar je broker laten wijzen
 
-> **Zit de monitor al op deze broker**, bijvoorbeeld na een migratie naar een nieuwe Home Assistant? Dan kun
-> je deze stap overslaan en is de koppelmodus niet nodig. Is hij via Bluetooth ontdekt, kies dan *Zit al op
-> mijn wifi en MQTT-broker: alleen toevoegen* en vul een naam in. Ga anders naar
-> [stap 7](#7-het-apparaat-toevoegen). Dit werkt zolang het broker-adres, de MQTT-gebruiker en het
-> -wachtwoord van de monitor en de topics `qingping/<MAC>/…` hetzelfde zijn gebleven.
+> **Publiceert de monitor al naar deze broker**, bijvoorbeeld na een migratie naar een nieuwe Home Assistant met
+> dezelfde broker? Sla deze stap over en ga naar [stap 7](#7-het-apparaat-toevoegen). **Zit hij op je wifi, maar nog
+> met de oude broker?** Kies dan bij variant 1 *nieuwe MQTT-instellingen pushen*; je wifi-wachtwoord is niet nodig.
 
-De monitor moet één keer je wifi-netwerk en broker leren. Voor beide manieren staat de monitor in
+De monitor moet één keer je wifi-netwerk en broker leren. Behalve bij een poging
+om alleen nieuwe MQTT-instellingen te pushen, staat de monitor daarvoor in
 **koppelmodus**: houd de **balk bovenop ongeveer 8 seconden** ingedrukt tot het grote wifi-icoon verschijnt.
 
 ### 5A. Aanbevolen: via Bluetooth, geen account, geen cloud
@@ -134,14 +133,18 @@ dat rekent de integratie of de tool zelf uit.
 Nodig: Bluetooth in Home Assistant bij de monitor, dus een Bluetooth-adapter of een **ESPHome
 Bluetooth-proxy met actieve verbindingen** (`bluetooth_proxy: active: true`).
 
-1. Installeer eerst de integratie ([stap 4](#4-de-integratie-installeren)) en zet de monitor in koppelmodus.
-2. Onder Instellingen → Apparaten & diensten verschijnt **"Ontdekt: Qingping …"** → *Toevoegen* →
-   *Nieuw, gereset, of andere wifi of broker: instellen via Bluetooth*. De monitor wordt ook buiten de
-   koppelmodus ontdekt, maar instellen lukt alleen zolang het grote wifi-icoon zichtbaar is.
+1. Installeer eerst de integratie ([stap 4](#4-de-integratie-installeren)). Onder Instellingen → Apparaten &
+   diensten verschijnt **"Ontdekt: QingPing (MQTT) …"** → *Toevoegen*, ook als de monitor niet in koppelmodus staat.
+2. Kies:
+   - **Zit al op mijn wifi: nieuwe MQTT-instellingen pushen** om alleen de broker te wijzigen. Dit wordt eerst
+     zonder koppelmodus geprobeerd. Weigert de monitor of blijft hij stil, zet hem dan in koppelmodus en
+     kies *Opnieuw schrijven*.
+   - **Wifi- en MQTT-instellingen allemaal opnieuw instellen** voor een nieuwe of geresette monitor, of een
+     ander wifi-netwerk. Zet de monitor eerst in koppelmodus.
 3. Vul in:
    | Veld | Waarde |
    |---|---|
-   | Wifi-netwerk / -wachtwoord | je 2,4 GHz-netwerk (bij voorkeur het IoT-netwerk) |
+   | Wifi-netwerk / -wachtwoord (alleen bij allemaal opnieuw) | je 2,4 GHz-netwerk (bij voorkeur het IoT-netwerk) |
    | MQTT-broker (LAN-IP) | het IP van Home Assistant/Mosquitto, al voor-ingevuld |
    | MQTT-poort | `1883` |
    | MQTT-gebruiker / -wachtwoord | de aparte gebruiker uit stap 3.1 |
@@ -154,9 +157,8 @@ Bluetooth-proxy met actieve verbindingen** (`bluetooth_proxy: active: true`).
 
 **Lukt het niet?** Bij "monitor niet bereikbaar" staat er geen verbindbare Bluetooth-adapter of
 proxy dicht genoeg bij, of de monitor staat niet meer in koppelmodus (die vervalt na een tijdje).
-Bij "monitor niet gehoord op MQTT" (al ingestelde monitor) wijst hij naar een ander broker-adres, of
-bestaat zijn MQTT-gebruiker, wachtwoord of ACL niet meer op deze broker.
-Bij "nog geen bericht" kloppen meestal het wifi-wachtwoord, het IP of de ACL niet.
+Bij "nog geen bericht" na het pushen van alleen MQTT: zet de monitor in koppelmodus en schrijf opnieuw.
+In andere gevallen kloppen dan meestal het wifi-wachtwoord, het IP of de ACL niet.
 
 #### Variant 2: vanaf een pc (Windows-app of commandoregel)
 

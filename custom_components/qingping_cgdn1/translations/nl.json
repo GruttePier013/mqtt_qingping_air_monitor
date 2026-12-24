@@ -27,30 +27,34 @@
       },
       "bt_menu": {
         "title": "Qingping Air Monitor Lite gevonden via Bluetooth",
-        "description": "Er is een Qingping Air Monitor Lite binnen Bluetooth-bereik ({ble_address}, wifi-MAC {mac}).\n\nPubliceert deze monitor al naar de MQTT-broker die Home Assistant gebruikt (`{broker}`), bijvoorbeeld omdat je naar een nieuwe Home Assistant bent gemigreerd? Dan hoef je hem alleen toe te voegen. Stel hem anders in via Bluetooth.",
+        "description": "Er is een Qingping Air Monitor Lite binnen Bluetooth-bereik ({ble_address}, wifi-MAC {mac}). Wat wil je doen?",
         "menu_options": {
-          "bt_existing": "Zit al op mijn wifi en MQTT-broker: alleen toevoegen",
-          "bt_setup": "Nieuw, gereset, of andere wifi of broker: instellen via Bluetooth"
+          "bt_mqtt": "Zit al op mijn wifi: nieuwe MQTT-instellingen pushen",
+          "bt_setup": "Wifi- en MQTT-instellingen allemaal opnieuw instellen"
         }
       },
-      "bt_existing": {
-        "title": "Al ingestelde monitor toevoegen",
-        "description": "De monitor houdt zijn wifi- en MQTT-instellingen: er wordt niets via Bluetooth geschreven en de **koppelmodus is niet nodig**.\n\nNa het versturen controleert Home Assistant of de monitor te horen is op `{topic}` op broker `{broker}`, en voegt hem toe.",
+      "bt_mqtt": {
+        "title": "Nieuwe MQTT-instellingen pushen",
+        "description": "De monitor {mac} houdt zijn wifi-netwerk. Alleen de MQTT-broker, gebruiker en topics worden geschreven, via Bluetooth ({ble_address}).\n\nGebruik het **LAN-IP-adres** van de broker en een aparte MQTT-gebruiker voor de monitors. Het wachtwoord wordt niet in Home Assistant opgeslagen.\n\nHet wordt eerst zonder koppelmodus geprobeerd. Weigert de monitor de instellingen, dan krijg je de vraag om hem in koppelmodus te zetten en kun je het opnieuw proberen zonder alles weer in te vullen.",
         "data": {
-          "name": "Naam"
+          "name": "Naam",
+          "mqtt_host": "MQTT-broker (LAN-IP)",
+          "mqtt_port": "MQTT-poort",
+          "mqtt_username": "MQTT-gebruikersnaam voor de monitor",
+          "mqtt_password": "MQTT-wachtwoord voor de monitor"
         }
       },
-      "bt_not_heard": {
-        "title": "Monitor niet gehoord op MQTT",
-        "description": "Binnen {seconds} seconden kwam er niets binnen op `{topic}` op broker `{broker}`.\n\nControleer of de monitor aanstaat en wifi heeft, of hij op dit broker-adres is ingesteld, of zijn MQTT-gebruiker en -wachtwoord nog bestaan op de broker, en de ACL (monitor: schrijven `qingping/+/up`, lezen `qingping/+/down`; Home Assistant: lezen en schrijven `qingping/#`).\n\nIs het broker-adres, het MQTT-wachtwoord of het topic nu anders, stel de monitor dan opnieuw in via Bluetooth.",
+      "bt_mqtt_failed": {
+        "title": "MQTT-instellingen niet geschreven",
+        "description": "Fout: {error}\n\n**Zet de monitor in koppelmodus:** houd de balk bovenop ongeveer 8 seconden ingedrukt tot het grote wifi-icoon verschijnt. Schrijf daarna opnieuw; de ingevulde gegevens zijn bewaard.",
         "menu_options": {
-          "bt_listen": "Opnieuw luisteren",
-          "bt_setup": "Opnieuw instellen via Bluetooth (koppelmodus nodig)",
-          "bt_finish": "Toch toevoegen"
+          "bt_write": "Opnieuw schrijven",
+          "bt_mqtt": "MQTT-instellingen wijzigen",
+          "bt_setup": "Wifi- en MQTT-instellingen allemaal opnieuw instellen"
         }
       },
       "bt_setup": {
-        "title": "Instellen via Bluetooth",
+        "title": "Wifi- en MQTT-instellingen opnieuw instellen",
         "description": "**Zet de monitor eerst in koppelmodus:** houd de balk bovenop ongeveer 8 seconden ingedrukt tot het grote wifi-icoon verschijnt. Dat gaat niet vanzelf, en de koppelmodus vervalt na een paar minuten. Het gaat om de monitor op {ble_address}, wifi-MAC {mac}.\n\nVul daarna het wifi-netwerk in waarmee hij moet verbinden en je MQTT-broker. Gebruik het **LAN-IP-adres** van de broker en een aparte MQTT-gebruiker voor de monitors. De gegevens gaan alleen via Bluetooth naar het apparaat: er komt geen Qingping-account of cloud aan te pas, en de wachtwoorden worden niet in Home Assistant opgeslagen.\n\nVerstuur pas als de monitor het grote wifi-icoon toont.",
         "data": {
           "name": "Naam",
@@ -64,7 +68,13 @@
       },
       "bt_timeout": {
         "title": "Nog geen bericht van de monitor",
-        "description": "De instellingen zijn geschreven, maar binnen {seconds} seconden kwam er niets binnen op `{topic}`.\n\nControleer: wifi-naam en -wachtwoord (2,4 GHz), of de broker-IP bereikbaar is vanaf het netwerk van de monitor, MQTT-gebruiker/wachtwoord en ACL (schrijven `qingping/+/up`, lezen `qingping/+/down`), en het Mosquitto-log.\n\nVerstuur om het apparaat toch toe te voegen (hij komt vanzelf online zodra hij verbindt), of sluit dit venster, zet de monitor opnieuw in koppelmodus en probeer het nog eens."
+        "description": "De instellingen zijn verstuurd, maar binnen {seconds} seconden kwam er niets binnen op `{topic}`.\n\nWaarschijnlijk nam de monitor ze buiten de koppelmodus niet aan. **Zet hem in koppelmodus** (houd de balk bovenop ongeveer 8 seconden ingedrukt tot het grote wifi-icoon verschijnt) en schrijf opnieuw.\n\nControleer anders: wifi (2,4 GHz), of de broker-IP bereikbaar is vanaf het netwerk van de monitor, MQTT-gebruiker/wachtwoord en ACL (schrijven `qingping/+/up`, lezen `qingping/+/down`), en het Mosquitto-log. Toont de monitor geen wifi-verbinding, stel wifi en MQTT dan samen opnieuw in.",
+        "menu_options": {
+          "bt_write": "Dezelfde instellingen opnieuw schrijven",
+          "bt_mqtt": "MQTT-instellingen wijzigen",
+          "bt_setup": "Wifi- en MQTT-instellingen allemaal opnieuw instellen",
+          "bt_finish": "Toch toevoegen (komt online zodra hij verbindt)"
+        }
       }
     },
     "error": {
@@ -78,9 +88,8 @@
       "invalid_discovery_info": "Ongeldig MQTT-discoverytopic."
     },
     "progress": {
-      "writing": "Wifi- en MQTT-instellingen via Bluetooth naar de monitor schrijven…",
-      "waiting": "Wachten tot de monitor met wifi verbindt en publiceert op {topic} (max. 2 minuten)…",
-      "listening": "Luisteren naar de monitor op {topic} (meestal een paar seconden, max. 90 seconden)…"
+      "writing": "Instellingen via Bluetooth naar de monitor schrijven…",
+      "waiting": "Wachten tot de monitor publiceert op {topic} (max. 2 minuten)…"
     }
   },
   "entity": {

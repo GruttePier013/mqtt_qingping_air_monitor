@@ -130,7 +130,13 @@ In pairing mode (hold the top bar about 8 s) the device exposes service
 | `0x0017` / `0x0018` | `0x02` / `0x03` | screen normal / black |
 
 The **Wi-Fi MAC is the Bluetooth MAC minus 2** (confirmed on the CGDN1), so the topic MAC can be derived
-from the BLE address. Writes are not acknowledged; success shows as the first MQTT message.
+from the BLE address. Success shows as the first MQTT message.
+
+Writes on `0x0001` are answered on `0x0002` with `04 FF <type> <status> 00`, status 0 = accepted (from
+[ivaschru/qingping-esphome](https://github.com/ivaschru/qingping-esphome), firmware 4.5.8). The integration uses this
+when it writes only the MQTT settings (`0x01`, `0x02`, `0x17`, `0x18`, no Wi-Fi packet): a non-zero status is an
+error, a missing answer is not. Whether stock firmware accepts these writes outside pairing mode is not confirmed.
+
 An independent MIT implementation lives in `custom_components/qingping_cgdn1/ble_provision.py`.
 
 There is no known command to switch to HomeKit, enable TLS or disable Bluetooth. Cloud-provisioned devices get
