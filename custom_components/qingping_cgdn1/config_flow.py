@@ -2,24 +2,22 @@
 
 * MQTT auto-discovery (``qingping/+/up``), MQTT scan and manual entry;
 * Bluetooth: a monitor in range is discovered (in pairing mode or not). Either
-  it already publishes to this broker (e.g. a new Home Assistant instance) and
-  is added without touching its settings, or the user puts it in pairing mode
-  and it is provisioned (Wi-Fi + MQTT written over BLE), then added once it
-  publishes.
+  only new MQTT settings are written over BLE (it keeps its Wi-Fi), or Wi-Fi and
+  MQTT together; it is added once it publishes. A monitor that turns out to
+  publish on this broker already goes to the MQTT discovery (name only).
   Secrets are entered in the flow only: they are never stored in the config
   entry, logged, or fired in events (unlike action/service data).
 """
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from typing import Any
 
 import voluptuous as vol
 
 from homeassistant.components import mqtt
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import SOURCE_BLUETOOTH, ConfigFlow, ConfigFlowResult
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
@@ -29,6 +27,7 @@ from .ble_provision import (
     ProvisionConfig,
     ProvisioningError,
     provision,
+    provision_mqtt,
     wifi_mac_from_ble,
 )
 
@@ -45,8 +44,6 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 SCAN_SECONDS = 10
 BT_WAIT_SECONDS = 120   # device joins Wi-Fi + broker after provisioning
-LISTEN_SECONDS = 90     # already configured device: type 13 comes about every minute
-LISTEN_ASK_SECONDS = 20  # repeat the realtime request while listening
 
 CONF_WIFI_SSID = "wifi_ssid"
 CONF_WIFI_PASSWORD = "wifi_password"
@@ -59,6 +56,11 @@ LOCAL_BROKER_NAMES = {"core-mosquitto", "localhost", "127.0.0.1", "::1", "homeas
 
 def _default_name(mac: str) -> str:
     return f"Qingping {mac[-4:]}"
+
+
+def _discovery_title(mac: str) -> str:
+    """Name on the Discovered card (not the device name: that ends up in entity ids)."""
+    return f"QingPing (MQTT) {mac[-4:]}"
 
 
 class QingpingConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -78,7 +80,6 @@ class QingpingConfigFlow(ConfigFlow, domain=DOMAIN):
         self._bt_error: str | None = None
         self._bt_task: asyncio.Task | None = None
         self._wait_task: asyncio.Task | None = None
-        self._listen_task: asyncio.Task | None = None
         # HA re-sends the last form input to the step after SHOW_PROGRESS_DONE;
         # steps reached that way must not treat it as a submission.
         self._drop_input = False
@@ -90,10 +91,18 @@ class QingpingConfigFlow(ConfigFlow, domain=DOMAIN):
         mac = normalize_mac(parts[1]) if len(parts) == 3 else ""
         if not is_valid_mac(mac):
             return self.async_abort(reason="invalid_discovery_info")
+        if not discovery_info.retain:
+            # It already publishes here, so it needs no Bluetooth setup: replace a
+            # Bluetooth discovery that is still at its first step by this one.
+            for flow in self._async_in_progress(
+                match_context={"unique_id": mac, "source": SOURCE_BLUETOOTH}
+            ):
+                if flow["step_id"] == "bt_menu":
+                    self.hass.config_entries.flow.async_abort(flow["flow_id"])
         await self.async_set_unique_id(mac)
         self._abort_if_unique_id_configured()
         self._mac = mac
-        self.context["title_placeholders"] = {"name": _default_name(mac)}
+        self.context["title_placeholders"] = {"name": _discovery_title(mac)}
         return await self.async_step_confirm()
 
     async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -183,68 +192,30 @@ class QingpingConfigFlow(ConfigFlow, domain=DOMAIN):
         self._abort_if_unique_id_configured()
         self._mac = mac
         self._ble_address = discovery_info.address
-        self.context["title_placeholders"] = {"name": _default_name(mac)}
+        self.context["title_placeholders"] = {"name": _discovery_title(mac)}
         return await self.async_step_bt_menu()
 
     async def async_step_bt_menu(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Already on this broker (just add it), or set it up over Bluetooth?"""
+        """Only new MQTT settings, or Wi-Fi and MQTT together?"""
+        assert self._mac is not None
         return self.async_show_menu(
             step_id="bt_menu",
-            menu_options=["bt_existing", "bt_setup"],
-            description_placeholders=await self._async_bt_placeholders(),
+            menu_options=["bt_mqtt", "bt_setup"],
+            description_placeholders={"mac": self._mac, "ble_address": self._ble_address or ""},
         )
 
-    async def async_step_bt_existing(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """The monitor already has Wi-Fi and broker settings: only ask for a name."""
-        assert self._mac is not None
-        if user_input is not None:
-            self._bt_name = user_input[CONF_NAME]
-            return await self.async_step_bt_listen()
-        return self.async_show_form(
-            step_id="bt_existing",
-            data_schema=vol.Schema({
-                vol.Required(CONF_NAME, default=self._bt_name or _default_name(self._mac)): str}),
-            description_placeholders=await self._async_bt_placeholders(),
-        )
-
-    async def async_step_bt_listen(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Check over MQTT that the monitor is on this broker (nothing goes over BLE)."""
-        if self._listen_task is None:
-            self._listen_task = self.hass.async_create_task(
-                self._async_wait_for_mqtt(LISTEN_SECONDS, ask=True))
-        if not self._listen_task.done():
-            return self.async_show_progress(
-                step_id="bt_listen", progress_action="listening", progress_task=self._listen_task,
-                description_placeholders={"topic": f"{MQTT_TOPIC_PREFIX}/{self._mac}/up"})
-        task, self._listen_task = self._listen_task, None
-        heard = False
-        try:
-            heard = bool(task.result())
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.debug("Qingping %s: listening on MQTT failed: %s", self._mac, err)
-        return self.async_show_progress_done(next_step_id="bt_finish" if heard else "bt_not_heard")
-
-    async def async_step_bt_not_heard(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Nothing on this broker: listen again, set up over Bluetooth, or add anyway."""
-        return self.async_show_menu(
-            step_id="bt_not_heard",
-            menu_options=["bt_listen", "bt_setup", "bt_finish"],
-            description_placeholders={
-                **await self._async_bt_placeholders(), "seconds": str(LISTEN_SECONDS)},
-        )
-
-    async def _async_bt_placeholders(self) -> dict[str, str]:
-        assert self._mac is not None
-        defaults = await self._async_bt_defaults()
-        return {
-            "mac": self._mac,
-            "ble_address": self._ble_address or "",
-            "topic": f"{MQTT_TOPIC_PREFIX}/{self._mac}/up",
-            "broker": f"{defaults.get(CONF_MQTT_HOST) or '?'}:{defaults.get(CONF_MQTT_PORT, 1883)}",
-        }
+    async def async_step_bt_mqtt(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The monitor keeps its Wi-Fi: ask for and write the broker details only."""
+        return await self._async_bt_form("bt_mqtt", user_input, with_wifi=False)
 
     async def async_step_bt_setup(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Ask for Wi-Fi and broker details (secrets stay in this flow only)."""
+        """Ask for Wi-Fi and broker details."""
+        return await self._async_bt_form("bt_setup", user_input, with_wifi=True)
+
+    async def _async_bt_form(
+        self, step_id: str, user_input: dict[str, Any] | None, *, with_wifi: bool
+    ) -> ConfigFlowResult:
+        """Form for both Bluetooth routes (secrets stay in this flow only)."""
         assert self._mac is not None
         if self._drop_input:
             self._drop_input, user_input = False, None
@@ -252,12 +223,12 @@ class QingpingConfigFlow(ConfigFlow, domain=DOMAIN):
         if self._bt_error:
             errors["base"] = "ble_failed"
         if user_input is not None:
-            self._bt_defaults = {k: v for k, v in user_input.items()
-                                 if k not in (CONF_WIFI_PASSWORD, CONF_MQTT_PASSWORD)}
+            self._bt_defaults |= {k: v for k, v in user_input.items()
+                                  if k not in (CONF_WIFI_PASSWORD, CONF_MQTT_PASSWORD)}
             try:
                 config = ProvisionConfig.for_wifi_mac(
                     self._mac,
-                    wifi_ssid=user_input[CONF_WIFI_SSID],
+                    wifi_ssid=user_input[CONF_WIFI_SSID] if with_wifi else None,
                     wifi_password=user_input.get(CONF_WIFI_PASSWORD, ""),
                     mqtt_host=user_input[CONF_MQTT_HOST].strip(),
                     mqtt_port=int(user_input[CONF_MQTT_PORT]),
@@ -275,34 +246,40 @@ class QingpingConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._bt_error = None
                 return await self.async_step_bt_write()
 
-        defaults = self._bt_defaults or await self._async_bt_defaults()
-        schema = vol.Schema({
-            vol.Required(CONF_NAME, default=(
-                defaults.get(CONF_NAME) or self._bt_name or _default_name(self._mac))): str,
-            vol.Required(CONF_WIFI_SSID, default=defaults.get(CONF_WIFI_SSID, "")): str,
-            vol.Optional(CONF_WIFI_PASSWORD): selector.TextSelector(
-                selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
+        defaults = await self._async_bt_defaults() | self._bt_defaults
+        password = selector.TextSelector(
+            selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD))
+        schema: dict[Any, Any] = {
+            vol.Required(CONF_NAME, default=defaults.get(CONF_NAME, _default_name(self._mac))): str,
+        }
+        if with_wifi:
+            schema |= {
+                vol.Required(CONF_WIFI_SSID, default=defaults.get(CONF_WIFI_SSID, "")): str,
+                vol.Optional(CONF_WIFI_PASSWORD): password,
+            }
+        schema |= {
             vol.Required(CONF_MQTT_HOST, default=defaults.get(CONF_MQTT_HOST, "")): str,
             vol.Required(CONF_MQTT_PORT, default=defaults.get(CONF_MQTT_PORT, 1883)): vol.All(
                 vol.Coerce(int), vol.Range(min=1, max=65535)),
             vol.Required(CONF_MQTT_USERNAME, default=defaults.get(CONF_MQTT_USERNAME, "qingping")): str,
-            vol.Required(CONF_MQTT_PASSWORD): selector.TextSelector(
-                selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
-        })
+            vol.Required(CONF_MQTT_PASSWORD): password,
+        }
+        error, self._bt_error = self._bt_error, None
         return self.async_show_form(
-            step_id="bt_setup",
-            data_schema=schema,
+            step_id=step_id,
+            data_schema=vol.Schema(schema),
             errors=errors,
             description_placeholders={
                 "mac": self._mac,
                 "ble_address": self._ble_address or "",
-                "error": self._bt_error or "",
+                "error": error or "",
             },
         )
 
     async def async_step_bt_write(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Connect over BLE and write the configuration."""
         if self._bt_task is None:
+            self._bt_error = None
             self._bt_task = self.hass.async_create_task(self._async_ble_write())
         if not self._bt_task.done():
             return self.async_show_progress(
@@ -313,6 +290,8 @@ class QingpingConfigFlow(ConfigFlow, domain=DOMAIN):
         except Exception as err:  # noqa: BLE001 - shown to the user, flow restarts at the form
             _LOGGER.warning("Qingping %s: Bluetooth provisioning failed: %s", self._mac, err)
             self._bt_error = str(err) or type(err).__name__
+            if self._bt_config is not None and self._bt_config.wifi_ssid is None:
+                return self.async_show_progress_done(next_step_id="bt_mqtt_failed")
             self._drop_input = True
             return self.async_show_progress_done(next_step_id="bt_setup")
         return self.async_show_progress_done(next_step_id="bt_wait")
@@ -320,7 +299,7 @@ class QingpingConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_bt_wait(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Wait for the first MQTT message from the freshly provisioned device."""
         if self._wait_task is None:
-            self._wait_task = self.hass.async_create_task(self._async_wait_for_mqtt(BT_WAIT_SECONDS))
+            self._wait_task = self.hass.async_create_task(self._async_wait_for_mqtt())
         if not self._wait_task.done():
             return self.async_show_progress(
                 step_id="bt_wait", progress_action="waiting", progress_task=self._wait_task,
@@ -331,25 +310,28 @@ class QingpingConfigFlow(ConfigFlow, domain=DOMAIN):
             heard = bool(task.result())
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("Qingping %s: waiting for MQTT failed: %s", self._mac, err)
-        self._drop_input = True
         return self.async_show_progress_done(next_step_id="bt_finish" if heard else "bt_timeout")
 
+    async def async_step_bt_mqtt_failed(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Writing only the MQTT settings failed: retry in pairing mode without retyping."""
+        error, self._bt_error = self._bt_error, None   # shown here, not in the next form
+        return self.async_show_menu(
+            step_id="bt_mqtt_failed",
+            menu_options=["bt_write", "bt_mqtt", "bt_setup"],
+            description_placeholders={"error": error or ""},
+        )
+
     async def async_step_bt_timeout(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """No message yet: explain, offer to add the device anyway."""
-        if self._drop_input:
-            self._drop_input, user_input = False, None
-        if user_input is not None:
-            return await self.async_step_bt_finish()
-        return self.async_show_form(
+        """No message yet: explain, offer to write again or to add the device anyway."""
+        return self.async_show_menu(
             step_id="bt_timeout",
-            data_schema=vol.Schema({}),
+            menu_options=["bt_write", "bt_mqtt", "bt_setup", "bt_finish"],
             description_placeholders={"topic": f"{MQTT_TOPIC_PREFIX}/{self._mac}/up",
                                       "seconds": str(BT_WAIT_SECONDS)},
         )
 
     async def async_step_bt_finish(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         assert self._mac is not None
-        self._drop_input = False
         name = self._bt_name or _default_name(self._mac)
         self._bt_config = None  # drop secrets
         return self.async_create_entry(title=name, data={CONF_MAC: self._mac, CONF_NAME: name})
@@ -368,22 +350,20 @@ class QingpingConfigFlow(ConfigFlow, domain=DOMAIN):
         if device is None:
             raise ProvisioningError(
                 "monitor not reachable over Bluetooth: it needs a connectable adapter or an "
-                "ESPHome Bluetooth proxy with active connections, and must be in pairing mode")
+                "ESPHome Bluetooth proxy with active connections")
         _LOGGER.debug("Qingping %s: provisioning %s", self._mac, self._bt_config.redacted())
         client = await establish_connection(
             BleakClientWithServiceCache, device, LOCAL_NAME, use_services_cache=False)
         try:
-            await provision(client, self._bt_config)
+            if self._bt_config.wifi_ssid is None:
+                await provision_mqtt(client, self._bt_config)
+            else:
+                await provision(client, self._bt_config)
         finally:
             await client.disconnect()
 
-    async def _async_wait_for_mqtt(self, seconds: float, *, ask: bool = False) -> bool:
-        """True as soon as anything (not retained) arrives on qingping/<MAC>/up.
-
-        ``ask`` also requests a minute of realtime reports on the down topic. A
-        monitor whose previous Home Assistant is gone can be silent for a while;
-        this makes it answer within seconds.
-        """
+    async def _async_wait_for_mqtt(self) -> bool:
+        """True as soon as anything (not retained) arrives on qingping/<MAC>/up."""
         heard: asyncio.Future[bool] = self.hass.loop.create_future()
 
         @callback
@@ -394,13 +374,7 @@ class QingpingConfigFlow(ConfigFlow, domain=DOMAIN):
         unsub = await mqtt.async_subscribe(
             self.hass, f"{MQTT_TOPIC_PREFIX}/{self._mac}/up", _on_message)
         try:
-            async with asyncio.timeout(seconds):
-                while ask and not heard.done():
-                    await mqtt.async_publish(
-                        self.hass, f"{MQTT_TOPIC_PREFIX}/{self._mac}/down",
-                        json.dumps({"type": "12", "up_itvl": "5", "duration": "60"}))
-                    await asyncio.wait({heard}, timeout=LISTEN_ASK_SECONDS)
-                return await heard
+            return await asyncio.wait_for(heard, BT_WAIT_SECONDS)
         except TimeoutError:
             return False
         finally:

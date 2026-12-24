@@ -3,7 +3,8 @@
 
 Writes Wi-Fi credentials, MQTT broker and MQTT topics into a monitor that is in
 pairing mode (top bar held ~8 s until the large Wi-Fi icon), so it publishes to
-your own broker without the Qingping cloud.
+your own broker without the Qingping cloud. ``provision_mqtt`` writes only the
+broker and topics and leaves the Wi-Fi settings alone.
 
 This module has **no Home Assistant imports**. It only needs ``bleak`` and is
 shared by the integration's Bluetooth config flow and by the standalone
@@ -25,6 +26,9 @@ Protocol facts (setup service of the stock 4.x firmware):
   0x0001  0x0002  0x18   topics: ``client_id read_topic write_topic``
   0x0017  0x0018  0x0B   query Wi-Fi MAC (answer ``<len><0x0B><6 bytes>``)
   ======  ======  =====  ================================================
+
+Writes on 0x0001 are answered on 0x0002 with ``04 FF <type> <status> 00``
+(status 0 = accepted), as seen by the qingping-esphome project on firmware 4.5.8.
 
 The Wi-Fi MAC (used in the MQTT topics) is the Bluetooth MAC minus 2.
 """
@@ -65,6 +69,7 @@ PKT_TOKEN_B = 0x02
 PKT_MQTT = 0x17
 PKT_TOPICS = 0x18
 PKT_WIFI_MAC = 0x0B
+ACK_PREFIX = b"\x04\xff"  # 04 FF <type> <status> <0>
 
 CHUNK_SIZE = 20
 MAX_DATA = 254          # len byte = 1 + len(data) <= 255
@@ -115,7 +120,7 @@ def _no_space(label: str, value: str) -> str:
 class ProvisionConfig:
     """Everything that is written to the monitor."""
 
-    wifi_ssid: str
+    wifi_ssid: str | None      # None: MQTT only, leave the Wi-Fi settings alone
     wifi_password: str
     mqtt_host: str
     mqtt_port: int
@@ -131,8 +136,8 @@ class ProvisionConfig:
         cls,
         wifi_mac: str,
         *,
-        wifi_ssid: str,
-        wifi_password: str,
+        wifi_ssid: str | None,
+        wifi_password: str = "",
         mqtt_host: str,
         mqtt_port: int,
         mqtt_username: str,
@@ -155,11 +160,11 @@ class ProvisionConfig:
 
     # -- payloads (validated) -------------------------------------------
     def wifi_payload(self) -> bytes:
+        if not self.wifi_ssid:
+            raise ProvisioningError("Wi-Fi SSID is empty")
         for label, value in (("Wi-Fi SSID", self.wifi_ssid), ("Wi-Fi password", self.wifi_password)):
             if '"' in value:
                 raise ProvisioningError(f"{label} must not contain a double quote")
-        if not self.wifi_ssid:
-            raise ProvisioningError("Wi-Fi SSID is empty")
         return f'"{self.wifi_ssid}","{self.wifi_password}"'.encode()
 
     def mqtt_payload(self) -> bytes:
@@ -185,7 +190,9 @@ class ProvisionConfig:
         """Raise ProvisioningError if anything cannot be encoded."""
         if len(self.link_token) != 16:
             raise ProvisioningError("link token must be 16 bytes")
-        for payload in (self.wifi_payload(), self.mqtt_payload(), self.topics_payload()):
+        if self.wifi_ssid is not None:
+            build_packet(0, self.wifi_payload())
+        for payload in (self.mqtt_payload(), self.topics_payload()):
             build_packet(0, payload)
 
     def redacted(self) -> dict[str, Any]:
@@ -249,6 +256,56 @@ async def provision(
         await _write(client, uuid, packet, chunk_delay)
         await asyncio.sleep(step_delay)
     report("done")
+
+
+async def provision_mqtt(
+    client: BleakClient,
+    config: ProvisionConfig,
+    *,
+    ack_timeout: float = 3.0,
+    chunk_delay: float = 0.05,
+) -> bool:
+    """Write only the link token, MQTT broker and topics; Wi-Fi stays as it is.
+
+    Raises ProvisioningError if the monitor explicitly refuses a packet. Returns
+    True if it confirmed all of them, False if a confirmation was missing (then
+    only the first MQTT message shows whether it worked).
+    """
+    config.validate()
+    acks: asyncio.Queue[tuple[int, int]] = asyncio.Queue()
+
+    def _on_notify(_sender: Any, data: bytearray) -> None:
+        if len(data) >= 4 and bytes(data[:2]) == ACK_PREFIX:
+            acks.put_nowait((data[2], data[3]))
+
+    notify = _characteristic(client, CHAR_CFG_NOTIFY)
+    await client.start_notify(notify, _on_notify)
+    confirmed = True
+    try:
+        for name, pkt_type, payload in (
+            ("token", PKT_TOKEN_A, config.link_token),
+            ("token", PKT_TOKEN_B, config.link_token),
+            ("mqtt", PKT_MQTT, config.mqtt_payload()),
+            ("topics", PKT_TOPICS, config.topics_payload()),
+        ):
+            _LOGGER.debug("provisioning (MQTT only): %s", name)
+            await _write(client, CHAR_CFG_WRITE, build_packet(pkt_type, payload), chunk_delay)
+            try:
+                async with asyncio.timeout(ack_timeout):
+                    while (ack := await acks.get())[0] != pkt_type:
+                        pass
+            except TimeoutError:
+                _LOGGER.debug("no confirmation for %s", name)
+                confirmed = False
+                continue
+            if ack[1] != 0:
+                raise ProvisioningError(f"the monitor refused the {name} settings (code {ack[1]})")
+    finally:
+        try:
+            await client.stop_notify(notify)
+        except Exception:  # noqa: BLE001 - best effort
+            pass
+    return confirmed
 
 
 async def read_wifi_mac(client: BleakClient, timeout: float = 5.0) -> str | None:

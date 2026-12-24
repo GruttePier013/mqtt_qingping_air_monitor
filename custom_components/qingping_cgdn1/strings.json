@@ -27,30 +27,34 @@
       },
       "bt_menu": {
         "title": "Qingping Air Monitor Lite found over Bluetooth",
-        "description": "A Qingping Air Monitor Lite is in Bluetooth range ({ble_address}, Wi-Fi MAC {mac}).\n\nDoes this monitor already publish to the MQTT broker that Home Assistant uses (`{broker}`), for example because you moved to a new Home Assistant instance? Then you only have to add it. Otherwise, set it up over Bluetooth.",
+        "description": "A Qingping Air Monitor Lite is in Bluetooth range ({ble_address}, Wi-Fi MAC {mac}). What do you want to do?",
         "menu_options": {
-          "bt_existing": "Already on my Wi-Fi and MQTT broker: just add it",
-          "bt_setup": "New, reset, or other Wi-Fi or broker: set up over Bluetooth"
+          "bt_mqtt": "Already on my Wi-Fi: push new MQTT settings",
+          "bt_setup": "Reset Wi-Fi and MQTT settings all together"
         }
       },
-      "bt_existing": {
-        "title": "Add a monitor that is already set up",
-        "description": "The monitor keeps its Wi-Fi and MQTT settings: nothing is written over Bluetooth and **pairing mode is not needed**.\n\nAfter you submit, Home Assistant checks that the monitor is heard on `{topic}` on broker `{broker}`, and adds it.",
+      "bt_mqtt": {
+        "title": "Push new MQTT settings",
+        "description": "The monitor {mac} keeps its Wi-Fi network. Only the MQTT broker, user and topics are written, over Bluetooth ({ble_address}).\n\nUse the broker's **LAN IP address** and a dedicated MQTT user for the monitors. The password is not stored in Home Assistant.\n\nThis is first tried without pairing mode. If the monitor refuses the settings, you are asked to put it in pairing mode and can retry without entering everything again.",
         "data": {
-          "name": "Name"
+          "name": "Name",
+          "mqtt_host": "MQTT broker (LAN IP)",
+          "mqtt_port": "MQTT port",
+          "mqtt_username": "MQTT username for the monitor",
+          "mqtt_password": "MQTT password for the monitor"
         }
       },
-      "bt_not_heard": {
-        "title": "Monitor not heard on MQTT",
-        "description": "Nothing arrived on `{topic}` within {seconds} seconds on broker `{broker}`.\n\nCheck that the monitor is switched on and connected to Wi-Fi, that it is set to this broker address, that its MQTT user and password still exist on the broker, and the ACL (monitor: write `qingping/+/up`, read `qingping/+/down`; Home Assistant: read and write `qingping/#`).\n\nIf the broker address, MQTT password or topic is different now, set the monitor up again over Bluetooth.",
+      "bt_mqtt_failed": {
+        "title": "MQTT settings not written",
+        "description": "Error: {error}\n\n**Put the monitor in pairing mode:** hold the top bar for about 8 seconds until the large Wi-Fi icon appears. Then write again; the details you entered are kept.",
         "menu_options": {
-          "bt_listen": "Listen again",
-          "bt_setup": "Set up again over Bluetooth (pairing mode needed)",
-          "bt_finish": "Add it anyway"
+          "bt_write": "Write again",
+          "bt_mqtt": "Change the MQTT settings",
+          "bt_setup": "Reset Wi-Fi and MQTT settings all together"
         }
       },
       "bt_setup": {
-        "title": "Set up over Bluetooth",
+        "title": "Reset Wi-Fi and MQTT settings",
         "description": "**First put the monitor in pairing mode:** hold the top bar for about 8 seconds until the large Wi-Fi icon appears. It does not do this by itself, and pairing mode ends after a few minutes. This is the monitor at {ble_address}, Wi-Fi MAC {mac}.\n\nThen enter the Wi-Fi network it should join and your MQTT broker. Use the broker's **LAN IP address** and a dedicated MQTT user for the monitors. The details are written to the device over Bluetooth only: no Qingping account or cloud is involved, and the passwords are not stored in Home Assistant.\n\nSubmit only while the monitor shows the large Wi-Fi icon.",
         "data": {
           "name": "Name",
@@ -64,7 +68,13 @@
       },
       "bt_timeout": {
         "title": "No message from the monitor yet",
-        "description": "The settings were written, but nothing arrived on `{topic}` within {seconds} seconds.\n\nCheck: Wi-Fi name/password (2.4 GHz), broker IP reachable from the monitor's network, MQTT user/password and ACL (write `qingping/+/up`, read `qingping/+/down`), and the Mosquitto log.\n\nSubmit to add the device anyway (it comes online by itself once it connects), or close this dialog, put the monitor in pairing mode again and retry."
+        "description": "The settings were sent, but nothing arrived on `{topic}` within {seconds} seconds.\n\nMost likely the monitor did not accept them outside pairing mode. **Put it in pairing mode** (hold the top bar for about 8 seconds until the large Wi-Fi icon appears) and write again.\n\nOtherwise check: Wi-Fi (2.4 GHz), broker IP reachable from the monitor's network, MQTT user/password and ACL (write `qingping/+/up`, read `qingping/+/down`), and the Mosquitto log. If the monitor shows no Wi-Fi connection, reset Wi-Fi and MQTT together.",
+        "menu_options": {
+          "bt_write": "Write the same settings again",
+          "bt_mqtt": "Change the MQTT settings",
+          "bt_setup": "Reset Wi-Fi and MQTT settings all together",
+          "bt_finish": "Add it anyway (it comes online once it connects)"
+        }
       }
     },
     "error": {
@@ -78,9 +88,8 @@
       "invalid_discovery_info": "Invalid MQTT discovery topic."
     },
     "progress": {
-      "writing": "Writing Wi-Fi and MQTT settings to the monitor over Bluetooth…",
-      "waiting": "Waiting for the monitor to join Wi-Fi and publish on {topic} (up to 2 minutes)…",
-      "listening": "Listening for the monitor on {topic} (usually a few seconds, up to 90 seconds)…"
+      "writing": "Writing the settings to the monitor over Bluetooth…",
+      "waiting": "Waiting for the monitor to publish on {topic} (up to 2 minutes)…"
     }
   },
   "entity": {
