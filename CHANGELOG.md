@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.6.1
+### Windows GUI
+- **Fix:** after writing, the window stayed on *Busy…* with all buttons disabled, although everything had been sent. The title of the final message was missing (since 2.3.1), and that error stopped all further screen updates. The message is shown again and the buttons are released.
+- An unexpected error while updating the window is now written to the log instead of freezing the window.
+
 ## 2.6.0
 ### Bluetooth discovery
 - The first step now offers the two cases that need Bluetooth:

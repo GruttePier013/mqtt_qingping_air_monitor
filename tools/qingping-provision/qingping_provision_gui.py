@@ -33,7 +33,7 @@ import qingping_provision as cli  # noqa: E402  (shares the protocol loader)
 
 bp = cli.bp
 APP_NAME = "QingpingProvision"
-VERSION = "2.3.1"
+VERSION = "2.6.1"
 
 # ------------------------------------------------------------------ texts
 TEXTS: dict[str, dict[str, str]] = {
@@ -87,6 +87,7 @@ TEXTS: dict[str, dict[str, str]] = {
                 "3. Within about a minute messages arrive on {topic}.\n"
                 "4. Home Assistant: a new monitor appears under Settings → Devices & services → Discovered; an "
                 "existing monitor shows values again.",
+        "done_title": "Settings sent",
         "error_title": "Error",
         "config": "Configuration (Wi-Fi password hidden):",
         "mac_read": "Device reports Wi-Fi MAC: {mac}",
@@ -169,6 +170,7 @@ TEXTS: dict[str, dict[str, str]] = {
                 "3. Binnen ongeveer een minuut komen er berichten op {topic}.\n"
                 "4. Home Assistant: een nieuwe monitor verschijnt onder Instellingen → Apparaten & diensten → Ontdekt; "
                 "een bestaande monitor geeft weer waarden.",
+        "done_title": "Instellingen verstuurd",
         "error_title": "Fout",
         "config": "Configuratie (wifi-wachtwoord verborgen):",
         "mac_read": "Apparaat meldt wifi-MAC: {mac}",
@@ -850,12 +852,15 @@ class App:
         self.events.put((fn, args))
 
     def _pump(self) -> None:
-        try:
-            while True:
+        while True:
+            try:
                 fn, args = self.events.get_nowait()
+            except queue.Empty:
+                break
+            try:
                 fn(*args)
-        except queue.Empty:
-            pass
+            except Exception as err:  # noqa: BLE001 - one failing event must not stop the pump (window stuck on "Busy…")
+                self.log(self.t["technical"].format(error=f"{type(err).__name__}: {err}"))
         self.root.after(100, self._pump)
 
     def _busy(self, busy: bool) -> None:
@@ -870,13 +875,13 @@ class App:
         self._busy(True)
 
         def _done(fut: Future) -> None:
+            self._post(self._busy, False)  # first: the handlers below may open a modal dialog
             try:
                 result = fut.result()
             except Exception as err:  # noqa: BLE001
                 self._post(self._fail, err)
             else:
                 self._post(on_ok, result)
-            self._post(self._busy, False)
 
         self.worker.submit(coro).add_done_callback(_done)
 
