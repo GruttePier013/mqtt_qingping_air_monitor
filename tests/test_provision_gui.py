@@ -2,6 +2,8 @@
 import asyncio
 import importlib.util
 import json
+import queue
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -63,6 +65,30 @@ def test_language_and_texts_complete(monkeypatch):
     monkeypatch.setenv("LANG", "nl_NL.UTF-8")
     assert gui.detect_language() == "nl"
     assert set(gui.TEXTS["nl"]) == set(gui.TEXTS["en"])
+
+
+def test_every_used_text_key_exists():
+    """A missing key only fails at runtime (2.3.1-2.6.0: ``done_title``, window stuck on "Busy…")."""
+    source = (_DIR / "qingping_provision_gui.py").read_text(encoding="utf-8")
+    used = set(re.findall(r'(?:self\.t|\bt)\["(\w+)"\]', source))
+    assert "done_title" in used
+    assert used <= set(gui.TEXTS["en"])
+
+
+def test_pump_survives_a_failing_event():
+    app = object.__new__(gui.App)
+    logged, busy, scheduled = [], [], []
+    app.events, app.t, app.log = queue.Queue(), gui.TEXTS["en"], logged.append
+    app.root = SimpleNamespace(after=lambda ms, fn: scheduled.append(fn))
+
+    def broken():
+        raise KeyError("oops")
+
+    app._post(broken)
+    app._post(busy.append, False)
+    app._pump()
+    assert busy == [False] and scheduled == [app._pump]
+    assert len(logged) == 1 and "KeyError" in logged[0]
 
 
 def test_ble_worker_runs_coroutines():
